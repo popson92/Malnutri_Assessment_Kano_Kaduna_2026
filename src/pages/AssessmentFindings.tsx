@@ -4,6 +4,7 @@ import { PageHeader, SectionCard, KpiCard } from '@/components/ui'
 import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities, verificationRatio, rutfDiscrepancySummary } from '@/analytics/indicators'
+import { computeAllCompleteness, sectionAverages } from '@/analytics/sectionCompleteness'
 import { evaluateAllRules, flagSummary } from '@/analytics/qualityRules'
 import { getLgaLabel } from '@/config/geo'
 import { ClipboardList, CheckCircle, Package, AlertTriangle, TrendingUp } from 'lucide-react'
@@ -29,6 +30,9 @@ export default function AssessmentFindings() {
   const rutf = useMemo(() => rutfDiscrepancySummary(facilities), [facilities])
   const flags = useMemo(() => evaluateAllRules(facilities), [facilities])
   const summary = useMemo(() => flagSummary(flags), [flags])
+  const allCompleteness = useMemo(() => computeAllCompleteness(facilities), [facilities])
+  const sectionAvgs = useMemo(() => sectionAverages(allCompleteness), [allCompleteness])
+  const completenessCompleted = useMemo(() => computeAllCompleteness(completed), [completed])
 
   const totalRep = completed.reduce((s, f) => s + (f.c_tot_rep ?? 0), 0)
   const totalVer = completed.reduce((s, f) => s + (f.c_tot_ver ?? 0), 0)
@@ -510,6 +514,58 @@ export default function AssessmentFindings() {
                         </span>
                       </td>
                       <td className="py-2 text-right">{l.avgTrained > 0 ? l.avgTrained.toFixed(1) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+
+          {/* Section Completeness Analysis */}
+          <SectionCard title="Assessment Completeness" subtitle="Section-level fill rates across all facilities">
+            <div className="grid gap-4 mb-4 md:grid-cols-3 lg:grid-cols-6">
+              {sectionAvgs.map(s => (
+                <div key={s.section} className="rounded-lg border border-border p-3 text-center">
+                  <p className="text-[10px] font-medium text-muted uppercase">Section {s.section}</p>
+                  <p className={`text-xl font-bold ${s.pct >= 90 ? 'text-success' : s.pct >= 70 ? 'text-amber-600' : 'text-danger'}`}>{s.pct}%</p>
+                  <p className="text-[10px] text-muted">{s.label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="overflow-x-auto max-h-80">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">Facility</th>
+                    <th className="pb-2 pr-3">Team</th>
+                    {sectionAvgs.map(s => (
+                      <th key={s.section} className="pb-2 pr-2 text-center" title={s.label}>Sec {s.section}</th>
+                    ))}
+                    <th className="pb-2 text-right">Overall</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {completenessCompleted.map(c => (
+                    <tr key={c.uuid} className="border-b border-border/50">
+                      <td className="py-1.5 pr-3 font-medium">{c.name}</td>
+                      <td className="py-1.5 pr-3 text-muted">{c.team}</td>
+                      {c.sections.map(s => (
+                        <td key={s.section} className="py-1.5 pr-2 text-center">
+                          {s.total > 0 ? (
+                            <span className={`inline-block w-6 h-4 rounded text-[9px] leading-4 font-medium text-white ${s.pct === 100 ? 'bg-success' : s.pct >= 70 ? 'bg-amber-500' : 'bg-danger'}`}>
+                              {s.pct}
+                            </span>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                      ))}
+                      <td className="py-1.5 text-right font-semibold">
+                        <span className={c.overall >= 90 ? 'text-success' : c.overall >= 70 ? 'text-amber-600' : 'text-danger'}>
+                          {c.overall}%
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

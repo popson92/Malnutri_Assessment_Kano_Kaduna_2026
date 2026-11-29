@@ -80,6 +80,17 @@ export default function HealthWorkerPerspectives() {
         description="Facility respondent perspectives on service delivery, challenges, and operational constraints"
       />
 
+      <div className="rounded-xl bg-pale-blue border border-blue-200 p-4 mb-6">
+        <h3 className="text-xs font-semibold text-primary mb-1">Methodology</h3>
+        <p className="text-xs text-muted leading-relaxed">
+          Health worker perspectives are collected through structured interviews with the OTP focal person or most senior
+          health worker at each facility. Assessment teams classify facility functionality (fully, partially, or non-functional)
+          based on observed service availability, staffing, commodity stock, and register quality. Challenges are self-reported
+          by health workers using predefined categories. Data quality ratings reflect the team's overall assessment of register
+          completeness, accuracy, and consistency. These perspectives complement the quantitative verification data.
+        </p>
+      </div>
+
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4 mb-6">
         <KpiCard title="Facilities Assessed" value={completed.length} icon={<Building2 size={18} />} />
         <KpiCard

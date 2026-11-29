@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { PageHeader, SectionCard, StatusBadge } from '@/components/ui'
 import { useStore } from '@/store'
 import { getLgaLabel } from '@/config/geo'
+import { computeFacilityCompleteness } from '@/analytics/sectionCompleteness'
 
 export default function FacilityExplorer() {
   const { facilities } = useStore()
@@ -44,6 +45,10 @@ export default function FacilityExplorer() {
 
   const [selected, setSelected] = useState<string | null>(null)
   const selectedFac = facilities.find(f => f._uuid === selected)
+  const selectedCompleteness = useMemo(
+    () => selectedFac ? computeFacilityCompleteness(selectedFac) : null,
+    [selectedFac],
+  )
 
   return (
     <div>
@@ -142,6 +147,62 @@ export default function FacilityExplorer() {
                       <div><span className="text-muted">RUTF Match:</span><p>{selectedFac.e_match ?? '—'}</p></div>
                       <div><span className="text-muted">Unexplained:</span><p>{selectedFac.e_unexp ?? '—'} sachets</p></div>
                     </div>
+
+                    {/* Section Completeness */}
+                    {selectedCompleteness && (
+                      <>
+                        <hr className="border-border" />
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-muted text-[10px] uppercase font-medium">Section Completeness</span>
+                            <span className={`text-xs font-bold ${selectedCompleteness.overall >= 90 ? 'text-success' : selectedCompleteness.overall >= 70 ? 'text-amber-600' : 'text-danger'}`}>
+                              {selectedCompleteness.overall}%
+                            </span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {selectedCompleteness.sections.filter(s => s.total > 0).map(s => (
+                              <div key={s.section}>
+                                <div className="flex justify-between text-[10px] mb-0.5">
+                                  <span>{s.section}: {s.label}</span>
+                                  <span className={s.pct === 100 ? 'text-success' : s.pct >= 70 ? 'text-amber-600' : 'text-danger'}>{s.filled}/{s.total}</span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${s.pct === 100 ? 'bg-success' : s.pct >= 70 ? 'bg-amber-500' : 'bg-danger'}`}
+                                    style={{ width: `${s.pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Monthly Coverage Mini Grid */}
+                    {selectedFac.monthlyData.length > 0 && (
+                      <>
+                        <hr className="border-border" />
+                        <div>
+                          <span className="text-muted text-[10px] uppercase font-medium">Monthly Data Coverage</span>
+                          <div className="flex flex-wrap gap-0.5 mt-1.5">
+                            {Array.from({ length: 24 }, (_, i) => {
+                              const lookup = new Map(selectedFac.monthlyData.map(m => [m.m_idx, m.m_avail]))
+                              const avail = lookup.get(i + 1) ?? lookup.get(i) ?? 'no'
+                              const colors = { yes: 'bg-success', partial: 'bg-amber-500', no: 'bg-danger' }
+                              return (
+                                <div
+                                  key={i}
+                                  className={`w-3 h-3 rounded-sm ${colors[avail]}`}
+                                  title={`Month ${i + 1}: ${avail}`}
+                                />
+                              )
+                            })}
+                          </div>
+                          <p className="text-[9px] text-muted mt-1">24 months: green = available, yellow = partial, red = missing</p>
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
               </div>
