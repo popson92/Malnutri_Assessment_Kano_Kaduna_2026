@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, Legend, PieChart, Pie, Cell } from 'recharts'
 import { PageHeader, KpiCard, SectionCard, StatusBadge } from '@/components/ui'
+import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeCountDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
 import { SAMPLING_TARGETS, getLgaLabel, CAREGIVER_TARGET_PER_FACILITY } from '@/config/geo'
 import {
@@ -25,6 +26,7 @@ const CONTACT_COLORS: Record<string, string> = { yes: '#059669', no: '#DC2626', 
 export default function FieldworkProgress() {
   const { facilities, caregivers, filters } = useStore()
   const [tab, setTab] = useState<Tab>('progress')
+  const visitDrilldown = useChartDrilldown()
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
@@ -134,7 +136,7 @@ export default function FieldworkProgress() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={d => d.slice(5)} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Line type="monotone" dataKey="cumulative" stroke="#3678B9" strokeWidth={2} name="Cumulative" />
                     <Line type="monotone" dataKey="daily" stroke="#65A5DF" strokeWidth={1.5} dot={{ r: 3 }} name="Daily" />
@@ -150,11 +152,26 @@ export default function FieldworkProgress() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis type="number" tick={{ fontSize: 10 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={110} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                    <Bar dataKey="value" fill="#65A5DF" radius={[0, 4, 4, 0]} name="Facilities" />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar
+                      dataKey="value"
+                      fill="#65A5DF"
+                      radius={[0, 4, 4, 0]}
+                      name="Facilities"
+                      className="cursor-pointer"
+                      onClick={(data) => {
+                        const outcomeKey = Object.entries(OUTCOME_LABELS).find(([, v]) => v === data.name)?.[0]
+                        if (outcomeKey) {
+                          visitDrilldown.pin(computeCountDrilldown(data.name, facilities, f => f.a_outcome === outcomeKey, 'facilities'))
+                        }
+                      }}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {visitDrilldown.pinned && (
+                <DrilldownPanel ref={visitDrilldown.panelRef} {...visitDrilldown.pinned} onClose={visitDrilldown.unpin} />
+              )}
             </SectionCard>
           </div>
 
@@ -244,7 +261,7 @@ export default function FieldworkProgress() {
                     <Pie data={catCounts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false} fontSize={10}>
                       {catCounts.map((_, i) => <Cell key={i} fill={CAT_COLORS[i % CAT_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                   </PieChart>
                 </ResponsiveContainer>
@@ -258,7 +275,7 @@ export default function FieldworkProgress() {
                     <Pie data={contactCounts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false} fontSize={10}>
                       {contactCounts.map((entry, i) => <Cell key={i} fill={entry.color} />)}
                     </Pie>
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                   </PieChart>
                 </ResponsiveContainer>
@@ -272,7 +289,7 @@ export default function FieldworkProgress() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Bar dataKey="value" fill="#65A5DF" name="Facilities" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -286,7 +303,7 @@ export default function FieldworkProgress() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis type="number" tick={{ fontSize: 10 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={80} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Bar dataKey="value" fill="#438AC9" name="Caregivers" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>

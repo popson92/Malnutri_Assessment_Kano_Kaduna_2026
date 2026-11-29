@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ScatterChart, Scatter, ZAxis, ReferenceLine, Cell, Legend } from 'recharts'
 import { PageHeader, SectionCard, KpiCard } from '@/components/ui'
+import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities, verificationRatio, rutfDiscrepancySummary } from '@/analytics/indicators'
 import { evaluateAllRules, flagSummary } from '@/analytics/qualityRules'
@@ -18,6 +19,11 @@ const QUESTIONS = [
 export default function AssessmentFindings() {
   const { facilities, caregivers } = useStore()
   const [activeQ, setActiveQ] = useState(1)
+  const admissionsDrilldown = useChartDrilldown()
+  const recordDrilldown = useChartDrilldown()
+  const outcomeDrilldown = useChartDrilldown()
+  const challengeDrilldown = useChartDrilldown()
+  const funcDrilldown = useChartDrilldown()
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
   const vRatio = useMemo(() => verificationRatio(facilities), [facilities])
   const rutf = useMemo(() => rutfDiscrepancySummary(facilities), [facilities])
@@ -175,7 +181,7 @@ export default function AssessmentFindings() {
                       <XAxis type="number" dataKey="imam" name="IMAM Reported" tick={{ fontSize: 10 }} label={{ value: 'IMAM Reported', position: 'bottom', fontSize: 10 }} />
                       <YAxis type="number" dataKey="verified" name="Register Verified" tick={{ fontSize: 10 }} label={{ value: 'Verified', angle: -90, position: 'insideLeft', fontSize: 10 }} />
                       <ZAxis range={[30, 30]} />
-                      <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }} formatter={(v: number) => v.toLocaleString()} />
+                      <Tooltip content={<ChartTooltip />} />
                       <ReferenceLine segment={[{ x: 0, y: 0 }, { x: Math.max(...verificationScatter.map(d => Math.max(d.imam, d.verified)), 100), y: Math.max(...verificationScatter.map(d => Math.max(d.imam, d.verified)), 100) }]} stroke="#94A3B8" strokeDasharray="5 5" />
                       <Scatter data={verificationScatter} fill="#3678B9" />
                     </ScatterChart>
@@ -190,18 +196,33 @@ export default function AssessmentFindings() {
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={[
-                    { name: 'IMAM Register', value: totalImam },
-                    { name: 'DHIS2', value: totalDhis2 },
-                    { name: 'Register Verified', value: totalVer },
+                    { name: 'IMAM Register', value: totalImam, key: 'imam' },
+                    { name: 'DHIS2', value: totalDhis2, key: 'dhis2' },
+                    { name: 'Register Verified', value: totalVer, key: 'verified' },
                   ]}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                    <Bar dataKey="value" fill="#3678B9" name="Admissions" radius={[4, 4, 0, 0]} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar
+                      dataKey="value"
+                      fill="#3678B9"
+                      name="Admissions"
+                      radius={[4, 4, 0, 0]}
+                      className="cursor-pointer"
+                      onClick={(data) => {
+                        const getVal = data.key === 'imam' ? (f: typeof completed[0]) => f.c_tot_imam ?? 0
+                          : data.key === 'dhis2' ? (f: typeof completed[0]) => f.c_tot_dhis2 ?? 0
+                          : (f: typeof completed[0]) => f.c_tot_ver ?? 0
+                        admissionsDrilldown.pin(computeDrilldown(data.name, completed, getVal, 'admissions'))
+                      }}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {admissionsDrilldown.pinned && (
+                <DrilldownPanel ref={admissionsDrilldown.panelRef} {...admissionsDrilldown.pinned} onClose={admissionsDrilldown.unpin} />
+              )}
             </SectionCard>
           </div>
         </div>
@@ -225,8 +246,28 @@ export default function AssessmentFindings() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis type="number" tick={{ fontSize: 10 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={100} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                    <Bar dataKey="value" name="Records" radius={[0, 4, 4, 0]}>
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar
+                      dataKey="value"
+                      name="Records"
+                      radius={[0, 4, 4, 0]}
+                      className="cursor-pointer"
+                      onClick={(data) => {
+                        const fieldMap: Record<string, keyof typeof completed[0]> = {
+                          Valid: 'd_valid', Invalid: 'd_invalid', Unverifiable: 'd_unver',
+                          Alternative: 'd_alt', Comorbidity: 'd_comorb',
+                        }
+                        const field = fieldMap[data.name]
+                        if (field) {
+                          recordDrilldown.pin(computeDrilldown(
+                            data.name + ' Records',
+                            completed,
+                            f => (f[field] as number) ?? 0,
+                            'records',
+                          ))
+                        }
+                      }}
+                    >
                       {recordClassification.map((d, i) => (
                         <Cell key={i} fill={d.color} />
                       ))}
@@ -234,6 +275,9 @@ export default function AssessmentFindings() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {recordDrilldown.pinned && (
+                <DrilldownPanel ref={recordDrilldown.panelRef} {...recordDrilldown.pinned} onClose={recordDrilldown.unpin} />
+              )}
             </SectionCard>
 
             <SectionCard title="Treatment Outcomes" subtitle="Discharge classification of exits">
@@ -243,8 +287,23 @@ export default function AssessmentFindings() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                    <Bar dataKey="value" name="Exits" radius={[4, 4, 0, 0]}>
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar
+                      dataKey="value"
+                      name="Exits"
+                      radius={[4, 4, 0, 0]}
+                      className="cursor-pointer"
+                      onClick={(data) => {
+                        const fieldMap: Record<string, (f: typeof completed[0]) => number> = {
+                          Cured: f => f.c_tot_cured ?? 0,
+                          Defaulted: f => f.c_tot_def ?? 0,
+                          Died: f => f.c_tot_died ?? 0,
+                          'Other Exits': f => Math.max(0, (f.c_exits ?? 0) - (f.c_tot_cured ?? 0) - (f.c_tot_def ?? 0) - (f.c_tot_died ?? 0)),
+                        }
+                        const getVal = fieldMap[data.name]
+                        if (getVal) outcomeDrilldown.pin(computeDrilldown(data.name, completed, getVal, 'exits'))
+                      }}
+                    >
                       {outcomeBreakdown.map((d, i) => (
                         <Cell key={i} fill={d.color} />
                       ))}
@@ -252,6 +311,9 @@ export default function AssessmentFindings() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {outcomeDrilldown.pinned && (
+                <DrilldownPanel ref={outcomeDrilldown.panelRef} {...outcomeDrilldown.pinned} onClose={outcomeDrilldown.unpin} />
+              )}
             </SectionCard>
           </div>
         </div>
@@ -276,7 +338,7 @@ export default function AssessmentFindings() {
                       <XAxis type="number" dataKey="admissions" name="Verified Admissions" tick={{ fontSize: 10 }} />
                       <YAxis type="number" dataKey="dispensed" name="RUTF Dispensed" tick={{ fontSize: 10 }} />
                       <ZAxis range={[30, 30]} />
-                      <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }} />
+                      <Tooltip content={<ChartTooltip />} />
                       <Scatter data={rutfScatter} fill="#D97706" />
                     </ScatterChart>
                   </ResponsiveContainer>
@@ -325,14 +387,31 @@ export default function AssessmentFindings() {
                       <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                       <XAxis type="number" tick={{ fontSize: 10 }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 8 }} width={140} />
-                      <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8 }} formatter={(v: number) => [`${v} facilities`, 'Count']} />
-                      <Bar dataKey="value" fill="#65A5DF" name="Facilities" radius={[0, 4, 4, 0]} />
+                      <Tooltip content={<ChartTooltip />} />
+                      <Bar
+                        dataKey="value"
+                        fill="#65A5DF"
+                        name="Facilities"
+                        radius={[0, 4, 4, 0]}
+                        className="cursor-pointer"
+                        onClick={(data) => {
+                          challengeDrilldown.pin(computeDrilldown(
+                            data.name.replace(/_/g, ' '),
+                            completed.filter(f => f.h_mech.includes(data.name)),
+                            () => 1,
+                            'facilities',
+                          ))
+                        }}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
                   <p className="text-xs text-muted flex items-center justify-center h-full">No challenge data available</p>
                 )}
               </div>
+              {challengeDrilldown.pinned && (
+                <DrilldownPanel ref={challengeDrilldown.panelRef} {...challengeDrilldown.pinned} onClose={challengeDrilldown.unpin} />
+              )}
             </SectionCard>
 
             <SectionCard title="Facility Functionality" subtitle="Assessment-team classification of treatment site status">
@@ -342,8 +421,27 @@ export default function AssessmentFindings() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                    <Bar dataKey="value" name="Facilities" radius={[4, 4, 0, 0]}>
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar
+                      dataKey="value"
+                      name="Facilities"
+                      radius={[4, 4, 0, 0]}
+                      className="cursor-pointer"
+                      onClick={(data) => {
+                        const keyMap: Record<string, string> = {
+                          'Fully functional': 'fully', 'Partially functional': 'partially', 'Non-functional': 'non',
+                        }
+                        const cls = keyMap[data.name]
+                        if (cls) {
+                          funcDrilldown.pin(computeDrilldown(
+                            data.name,
+                            completed.filter(f => f.h_func_cls === cls),
+                            () => 1,
+                            'facilities',
+                          ))
+                        }
+                      }}
+                    >
                       {funcDist.map((d, i) => (
                         <Cell key={i} fill={d.color} />
                       ))}
@@ -351,6 +449,9 @@ export default function AssessmentFindings() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {funcDrilldown.pinned && (
+                <DrilldownPanel ref={funcDrilldown.panelRef} {...funcDrilldown.pinned} onClose={funcDrilldown.unpin} />
+              )}
             </SectionCard>
           </div>
 

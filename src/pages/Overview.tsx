@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Building2, Users, CheckCircle, AlertTriangle, TrendingUp, ClipboardList } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend } from 'recharts'
 import { PageHeader, KpiCard, SectionCard } from '@/components/ui'
+import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown, computeCountDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
 import { SAMPLING_TARGETS, CAREGIVER_TARGET_PER_FACILITY } from '@/config/geo'
 import {
@@ -32,6 +33,8 @@ const OUTCOME_LABELS: Record<string, string> = {
 
 export default function Overview() {
   const { facilities, caregivers, syncStatus } = useStore()
+  const outcomeDrilldown = useChartDrilldown()
+  const lgaDrilldown = useChartDrilldown()
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
   const compRate = useMemo(() => completionRate(facilities), [facilities])
@@ -121,10 +124,7 @@ export default function Overview() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={d => d.slice(5)} />
                 <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip
-                  contentStyle={{ fontSize: 12, borderRadius: 8 }}
-                  formatter={(value: number, name: string) => [value, name === 'cumulative' ? 'Cumulative' : 'Daily']}
-                />
+                <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Line type="monotone" dataKey="cumulative" stroke="#3678B9" strokeWidth={2} dot={false} name="Cumulative" />
                 <Line type="monotone" dataKey="daily" stroke="#65A5DF" strokeWidth={1.5} dot={{ r: 3 }} name="Daily" />
@@ -141,7 +141,7 @@ export default function Overview() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis type="number" tick={{ fontSize: 10 }} />
                 <YAxis type="category" dataKey="state" tick={{ fontSize: 12 }} width={70} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Bar dataKey="target" fill="#DFE7F0" name="Target" radius={[0, 4, 4, 0]} />
                 <Bar dataKey="completed" fill="#059669" name="Completed" radius={[0, 4, 4, 0]} />
@@ -166,15 +166,30 @@ export default function Overview() {
                   label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                   labelLine={false}
                   fontSize={10}
+                  className="cursor-pointer"
+                  onClick={(_, idx) => {
+                    const entry = outcomeData[idx]
+                    if (!entry) return
+                    const outcomeKey = Object.entries(OUTCOME_LABELS).find(([, v]) => v === entry.name)?.[0]
+                    outcomeDrilldown.pin(computeCountDrilldown(
+                      entry.name,
+                      facilities,
+                      f => f.a_outcome === outcomeKey,
+                      'facilities',
+                    ))
+                  }}
                 >
                   {outcomeData.map((entry, i) => (
                     <Cell key={i} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <Tooltip content={<ChartTooltip />} />
               </PieChart>
             </ResponsiveContainer>
           </div>
+          {outcomeDrilldown.pinned && (
+            <DrilldownPanel ref={outcomeDrilldown.panelRef} {...outcomeDrilldown.pinned} onClose={outcomeDrilldown.unpin} />
+          )}
         </SectionCard>
 
         {/* All LGAs by completion */}
@@ -185,11 +200,39 @@ export default function Overview() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis type="number" tick={{ fontSize: 10 }} />
                 <YAxis type="category" dataKey="lgaLabel" tick={{ fontSize: 9 }} width={110} interval={0} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Bar dataKey="completed" fill="#3678B9" name="Completed" radius={[0, 4, 4, 0]} barSize={16} />
+                <Tooltip content={<ChartTooltip />} />
+                <Bar
+                  dataKey="completed"
+                  fill="#3678B9"
+                  name="Completed"
+                  radius={[0, 4, 4, 0]}
+                  barSize={16}
+                  className="cursor-pointer"
+                  onClick={(data) => {
+                    const lgaFacs = facilities.filter(f => f.a_lga === data.lga && f.a_outcome === 'completed')
+                    lgaDrilldown.pin({
+                      title: data.lgaLabel,
+                      value: data.completed,
+                      unit: 'completed',
+                      states: [{
+                        label: data.state === 'kano' ? 'Kano' : 'Kaduna',
+                        value: data.completed,
+                        color: data.state === 'kano' ? '#3678B9' : '#438AC9',
+                      }],
+                      lgas: lgaFacs.map(f => ({
+                        label: f.pre_fname,
+                        value: 1,
+                      })),
+                      facilityCount: lgaFacs.length,
+                    })
+                  }}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
+          {lgaDrilldown.pinned && (
+            <DrilldownPanel ref={lgaDrilldown.panelRef} {...lgaDrilldown.pinned} onClose={lgaDrilldown.unpin} />
+          )}
         </SectionCard>
       </div>
 

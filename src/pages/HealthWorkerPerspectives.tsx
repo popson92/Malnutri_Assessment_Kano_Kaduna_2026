@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { PageHeader, SectionCard, KpiCard } from '@/components/ui'
+import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities } from '@/analytics/indicators'
 import { Building2, UserCog, AlertTriangle, Package } from 'lucide-react'
@@ -18,6 +19,7 @@ const FUNC_COLORS: Record<string, string> = {
 
 export default function HealthWorkerPerspectives() {
   const { facilities } = useStore()
+  const funcDrilldown = useChartDrilldown()
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
 
   const funcDist = useMemo(() => {
@@ -113,8 +115,27 @@ export default function HealthWorkerPerspectives() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis type="number" tick={{ fontSize: 10 }} />
                 <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={130} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Bar dataKey="value" name="Facilities" radius={[0, 4, 4, 0]}>
+                <Tooltip content={<ChartTooltip />} />
+                <Bar
+                  dataKey="value"
+                  name="Facilities"
+                  radius={[0, 4, 4, 0]}
+                  className="cursor-pointer"
+                  onClick={(data) => {
+                    const keyMap: Record<string, string> = {
+                      'Fully functional': 'fully', 'Partially functional': 'partially', 'Non-functional': 'non',
+                    }
+                    const cls = keyMap[data.name]
+                    if (cls) {
+                      funcDrilldown.pin(computeDrilldown(
+                        data.name,
+                        completed.filter(f => (f.h_func_cls ?? f.b27) === cls),
+                        () => 1,
+                        'facilities',
+                      ))
+                    }
+                  }}
+                >
                   {funcDist.map((entry, i) => (
                     <Cell key={i} fill={entry.fill} />
                   ))}
@@ -122,6 +143,9 @@ export default function HealthWorkerPerspectives() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          {funcDrilldown.pinned && (
+            <DrilldownPanel ref={funcDrilldown.panelRef} {...funcDrilldown.pinned} onClose={funcDrilldown.unpin} />
+          )}
         </SectionCard>
 
         {/* Health Worker Challenges */}

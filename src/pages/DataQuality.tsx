@@ -4,6 +4,7 @@ import {
   LineChart, Line, Legend, ReferenceLine, ScatterChart, Scatter, ZAxis,
 } from 'recharts'
 import { PageHeader, KpiCard, SectionCard, StatusBadge } from '@/components/ui'
+import { ChartTooltip } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities, verificationRatio, avgRegisterAvailability, facilitiesRequiringFollowUp } from '@/analytics/indicators'
 import { getLgaLabel } from '@/config/geo'
@@ -207,7 +208,7 @@ export default function DataQuality() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis type="number" tick={{ fontSize: 10 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 8 }} width={180} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Bar dataKey="value" fill="#DC2626" name="Flags" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -255,7 +256,7 @@ export default function DataQuality() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis type="number" tick={{ fontSize: 10 }} />
                     <YAxis type="category" dataKey="name" tick={{ fontSize: 9 }} width={140} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Bar dataKey="value" fill="#D97706" name="Outlier months" radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -306,7 +307,7 @@ export default function DataQuality() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Bar dataKey="critical" stackId="a" fill="#DC2626" name="Critical" radius={[0, 0, 0, 0]} />
                     <Bar dataKey="warning" stackId="a" fill="#D97706" name="Warning" radius={[0, 0, 0, 0]} />
@@ -366,7 +367,7 @@ export default function DataQuality() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Bar dataKey="count" fill="#65A5DF" name="Facilities" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -380,7 +381,7 @@ export default function DataQuality() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                     <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Bar dataKey="count" fill="#3678B9" name="Facilities" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -395,7 +396,7 @@ export default function DataQuality() {
                     <XAxis type="number" dataKey="imam" name="IMAM" tick={{ fontSize: 10 }} label={{ value: 'IMAM Register', fontSize: 10, position: 'insideBottom', offset: -5 }} />
                     <YAxis type="number" dataKey="dhis2" name="DHIS2" tick={{ fontSize: 10 }} label={{ value: 'DHIS2', fontSize: 10, angle: -90, position: 'insideLeft' }} />
                     <ZAxis range={[30, 30]} />
-                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(value: number, name: string) => [value, name]} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Scatter data={imamVsDhis2} fill="#438AC9" />
                   </ScatterChart>
                 </ResponsiveContainer>

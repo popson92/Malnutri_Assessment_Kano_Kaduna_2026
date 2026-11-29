@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { PageHeader, KpiCard, SectionCard } from '@/components/ui'
+import { ChartTooltip } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities, rutfDiscrepancySummary } from '@/analytics/indicators'
 import { getLgaLabel } from '@/config/geo'
@@ -68,7 +69,7 @@ export default function RutfStock() {
                   <Pie data={matchData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false} fontSize={10}>
                     {matchData.map((d, i) => <Cell key={i} fill={d.color} />)}
                   </Pie>
-                  <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                  <Tooltip content={<ChartTooltip />} />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
@@ -84,7 +85,7 @@ export default function RutfStock() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis dataKey="name" tick={{ fontSize: 9 }} />
                 <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <Tooltip content={<ChartTooltip />} />
                 <Bar dataKey="count" fill="#D97706" name="Facilities" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
