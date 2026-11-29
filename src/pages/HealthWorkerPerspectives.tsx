@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { PageHeader, SectionCard, KpiCard } from '@/components/ui'
 import { useStore } from '@/store'
 import { completedFacilities } from '@/analytics/indicators'
@@ -116,7 +116,7 @@ export default function HealthWorkerPerspectives() {
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
                 <Bar dataKey="value" name="Facilities" radius={[0, 4, 4, 0]}>
                   {funcDist.map((entry, i) => (
-                    <Bar key={i} dataKey="value" fill={entry.fill} />
+                    <Cell key={i} fill={entry.fill} />
                   ))}
                 </Bar>
               </BarChart>

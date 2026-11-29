@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Building2, Users, CheckCircle, AlertTriangle, TrendingUp, ClipboardList } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend } from 'recharts'
 import { PageHeader, KpiCard, SectionCard } from '@/components/ui'
 import { useStore } from '@/store'
 import { SAMPLING_TARGETS, CAREGIVER_TARGET_PER_FACILITY } from '@/config/geo'
@@ -65,10 +65,9 @@ export default function Overview() {
     },
   ]
 
-  const topLgas = lgaData
+  const allLgas = lgaData
     .filter(l => l.completed > 0)
     .sort((a, b) => b.completed - a.completed)
-    .slice(0, 15)
 
   return (
     <div>
@@ -126,8 +125,9 @@ export default function Overview() {
                   contentStyle={{ fontSize: 12, borderRadius: 8 }}
                   formatter={(value: number, name: string) => [value, name === 'cumulative' ? 'Cumulative' : 'Daily']}
                 />
-                <Line type="monotone" dataKey="cumulative" stroke="#3678B9" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="daily" stroke="#65A5DF" strokeWidth={1.5} dot={{ r: 3 }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="cumulative" stroke="#3678B9" strokeWidth={2} dot={false} name="Cumulative" />
+                <Line type="monotone" dataKey="daily" stroke="#65A5DF" strokeWidth={1.5} dot={{ r: 3 }} name="Daily" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -142,6 +142,7 @@ export default function Overview() {
                 <XAxis type="number" tick={{ fontSize: 10 }} />
                 <YAxis type="category" dataKey="state" tick={{ fontSize: 12 }} width={70} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Bar dataKey="target" fill="#DFE7F0" name="Target" radius={[0, 4, 4, 0]} />
                 <Bar dataKey="completed" fill="#059669" name="Completed" radius={[0, 4, 4, 0]} />
                 <Bar dataKey="visited" fill="#65A5DF" name="Visited" radius={[0, 4, 4, 0]} />
@@ -176,16 +177,16 @@ export default function Overview() {
           </div>
         </SectionCard>
 
-        {/* Top LGAs by completion */}
-        <SectionCard title="LGA Performance" subtitle="Top LGAs by completed visits">
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={topLgas} layout="vertical">
+        {/* All LGAs by completion */}
+        <SectionCard title="LGA Performance" subtitle={`All ${allLgas.length} LGAs with completed visits`}>
+          <div className="overflow-y-auto max-h-[600px]" style={{ height: Math.max(300, allLgas.length * 24) }}>
+            <ResponsiveContainer width="100%" height={Math.max(300, allLgas.length * 24)}>
+              <BarChart data={allLgas} layout="vertical" margin={{ left: 10, right: 20, top: 5, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis type="number" tick={{ fontSize: 10 }} />
-                <YAxis type="category" dataKey="lgaLabel" tick={{ fontSize: 9 }} width={100} />
+                <YAxis type="category" dataKey="lgaLabel" tick={{ fontSize: 9 }} width={110} interval={0} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-                <Bar dataKey="completed" fill="#3678B9" name="Completed" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="completed" fill="#3678B9" name="Completed" radius={[0, 4, 4, 0]} barSize={16} />
               </BarChart>
             </ResponsiveContainer>
           </div>

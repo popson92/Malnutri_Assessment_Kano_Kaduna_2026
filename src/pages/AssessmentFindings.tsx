@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ScatterChart, Scatter, ZAxis, ReferenceLine } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ScatterChart, Scatter, ZAxis, ReferenceLine, Cell, Legend } from 'recharts'
 import { PageHeader, SectionCard, KpiCard } from '@/components/ui'
 import { useStore } from '@/store'
 import { completedFacilities, verificationRatio, rutfDiscrepancySummary } from '@/analytics/indicators'
@@ -228,7 +228,7 @@ export default function AssessmentFindings() {
                     <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
                     <Bar dataKey="value" name="Records" radius={[0, 4, 4, 0]}>
                       {recordClassification.map((d, i) => (
-                        <Bar key={i} dataKey="value" fill={d.color} />
+                        <Cell key={i} fill={d.color} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -246,7 +246,7 @@ export default function AssessmentFindings() {
                     <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
                     <Bar dataKey="value" name="Exits" radius={[4, 4, 0, 0]}>
                       {outcomeBreakdown.map((d, i) => (
-                        <Bar key={i} dataKey="value" fill={d.color} />
+                        <Cell key={i} fill={d.color} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -345,7 +345,7 @@ export default function AssessmentFindings() {
                     <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
                     <Bar dataKey="value" name="Facilities" radius={[4, 4, 0, 0]}>
                       {funcDist.map((d, i) => (
-                        <Bar key={i} dataKey="value" fill={d.color} />
+                        <Cell key={i} fill={d.color} />
                       ))}
                     </Bar>
                   </BarChart>
