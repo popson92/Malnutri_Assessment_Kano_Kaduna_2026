@@ -2,19 +2,20 @@ import { useMemo, useState, useCallback } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, Legend, ReferenceLine, ScatterChart, Scatter, ZAxis,
+  PieChart, Pie, Cell,
 } from 'recharts'
 import { PageHeader, KpiCard, SectionCard, StatusBadge } from '@/components/ui'
 import { ChartTooltip } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities, verificationRatio, avgRegisterAvailability, facilitiesRequiringFollowUp } from '@/analytics/indicators'
-import { getLgaLabel } from '@/config/geo'
+import { getLgaLabel, getStateLabel } from '@/config/geo'
 import { evaluateAllRules, flagSummary, type QualityFlag } from '@/analytics/qualityRules'
 import { detectAllOutliers, type OutlierResult } from '@/analytics/outlierEngine'
 import { INDICATORS, type IndicatorDef } from '@/analytics/indicatorRegistry'
 import type { MonthlyFieldKey } from '@/analytics/outlierEngine'
 import type { FacilityRecord, MonthlyRecord } from '@/types'
 
-type Tab = 'flags' | 'trends' | 'outliers' | 'by-team' | 'register' | 'follow-up'
+type Tab = 'flags' | 'trends' | 'outliers' | 'by-team' | 'register' | 'availability' | 'follow-up'
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: 'badge-danger',
@@ -190,6 +191,7 @@ export default function DataQuality() {
           ['outliers', 'Outlier Detection'],
           ['by-team', 'Team Analysis'],
           ['register', 'Register Verification'],
+          ['availability', 'Data Availability'],
           ['follow-up', 'Flags & Follow-up'],
         ] as [Tab, string][]).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} className={tab === key ? 'tab-btn tab-btn-active' : 'tab-btn'}>
@@ -442,6 +444,10 @@ export default function DataQuality() {
             </SectionCard>
           </div>
         </>
+      )}
+
+      {tab === 'availability' && (
+        <DataAvailabilityTab facilities={completed} />
       )}
 
       {tab === 'follow-up' && (
@@ -1078,5 +1084,293 @@ function OutlierTable({ outliers }: { outliers: OutlierResult[] }) {
         </table>
       </div>
     </SectionCard>
+  )
+}
+
+/* ─── Data Availability Tab ─── */
+
+const MONTH_LABELS = Array.from({ length: 24 }, (_, i) => {
+  const d = new Date(2024, 8 + i)
+  return d.toLocaleDateString('en', { month: 'short', year: '2-digit' })
+})
+
+const AVAIL_COLORS = { yes: '#059669', partial: '#D97706', no: '#DC2626' }
+
+function DataAvailabilityTab({ facilities }: { facilities: FacilityRecord[] }) {
+  const stats = useMemo(() => {
+    let totalSlots = 0
+    let yesSlots = 0
+    let partialSlots = 0
+    let noSlots = 0
+    let fullCoverage = 0
+    let zeroCoverage = 0
+
+    const byMonth = Array.from({ length: 24 }, () => ({ yes: 0, partial: 0, no: 0, total: 0 }))
+
+    const facilityRows: {
+      name: string; lga: string; lgaCode: string; state: string
+      yes: number; partial: number; no: number; total: number; pct: number
+    }[] = []
+
+    for (const f of facilities) {
+      const lookup = new Map(f.monthlyData.map(m => [m.m_idx, m.m_avail]))
+      let fy = 0, fp = 0, fn = 0
+      for (let i = 0; i < 24; i++) {
+        totalSlots++
+        const avail = lookup.get(i + 1) ?? lookup.get(i) ?? 'no'
+        if (avail === 'yes') { yesSlots++; fy++; byMonth[i].yes++ }
+        else if (avail === 'partial') { partialSlots++; fp++; byMonth[i].partial++ }
+        else { noSlots++; fn++; byMonth[i].no++ }
+        byMonth[i].total++
+      }
+      const total = fy + fp + fn
+      if (fy === 24) fullCoverage++
+      if (fy === 0 && fp === 0) zeroCoverage++
+      facilityRows.push({
+        name: f.pre_fname,
+        lga: getLgaLabel(f.a_lga),
+        lgaCode: f.a_lga,
+        state: getStateLabel(f.a_state),
+        yes: fy, partial: fp, no: fn, total,
+        pct: total > 0 ? Math.round((fy + fp * 0.5) / total * 100) : 0,
+      })
+    }
+    facilityRows.sort((a, b) => a.pct - b.pct)
+
+    const lgaMap = new Map<string, { label: string; state: string; yes: number; partial: number; no: number; count: number }>()
+    for (const row of facilityRows) {
+      let entry = lgaMap.get(row.lgaCode)
+      if (!entry) {
+        entry = { label: row.lga, state: row.state, yes: 0, partial: 0, no: 0, count: 0 }
+        lgaMap.set(row.lgaCode, entry)
+      }
+      entry.yes += row.yes
+      entry.partial += row.partial
+      entry.no += row.no
+      entry.count++
+    }
+    const lgaRows = [...lgaMap.values()]
+      .map(e => ({
+        ...e,
+        total: e.yes + e.partial + e.no,
+        pct: (e.yes + e.partial + e.no) > 0 ? Math.round((e.yes + e.partial * 0.5) / (e.yes + e.partial + e.no) * 100) : 0,
+      }))
+      .sort((a, b) => a.pct - b.pct)
+
+    const overallPct = totalSlots > 0 ? Math.round((yesSlots + partialSlots * 0.5) / totalSlots * 100) : 0
+
+    const donut = [
+      { name: 'Available', value: yesSlots, color: AVAIL_COLORS.yes },
+      { name: 'Partial', value: partialSlots, color: AVAIL_COLORS.partial },
+      { name: 'Missing', value: noSlots, color: AVAIL_COLORS.no },
+    ]
+
+    return { totalSlots, yesSlots, partialSlots, noSlots, fullCoverage, zeroCoverage, overallPct, donut, byMonth, facilityRows, lgaRows }
+  }, [facilities])
+
+  const [view, setView] = useState<'facility' | 'lga'>('facility')
+
+  return (
+    <>
+      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
+        <KpiCard title="Facility-Months" value={stats.totalSlots.toLocaleString()} subtitle={`${facilities.length} × 24 months`} />
+        <KpiCard title="Available" value={stats.yesSlots.toLocaleString()} subtitle={`${Math.round(stats.yesSlots / stats.totalSlots * 100)}%`} color="success" />
+        <KpiCard title="Partial" value={stats.partialSlots.toLocaleString()} subtitle={`${Math.round(stats.partialSlots / stats.totalSlots * 100)}%`} color="warning" />
+        <KpiCard title="Missing" value={stats.noSlots.toLocaleString()} subtitle={`${Math.round(stats.noSlots / stats.totalSlots * 100)}%`} color="danger" />
+        <KpiCard title="Full Coverage" value={stats.fullCoverage} subtitle={`of ${facilities.length} facilities`} color="success" />
+        <KpiCard title="Zero Coverage" value={stats.zeroCoverage} subtitle="No months available" color={stats.zeroCoverage > 0 ? 'danger' : 'default'} />
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        {/* Donut */}
+        <SectionCard title="Register Availability" subtitle={`Overall weighted score: ${stats.overallPct}%`}>
+          <div className="h-64 flex items-center justify-center">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={stats.donut}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={50}
+                  outerRadius={80}
+                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  labelLine={false}
+                  fontSize={10}
+                >
+                  {stats.donut.map((d, i) => <Cell key={i} fill={d.color} />)}
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex justify-center gap-6 text-xs mt-2">
+            {stats.donut.map(d => (
+              <span key={d.name} className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
+                {d.name}: {d.value.toLocaleString()}
+              </span>
+            ))}
+          </div>
+        </SectionCard>
+
+        {/* Monthly availability stacked bar */}
+        <SectionCard title="Availability by Month" subtitle="Sep 2024 – Aug 2026 across all facilities">
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stats.byMonth.map((m, i) => ({ month: MONTH_LABELS[i], ...m }))}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                <XAxis dataKey="month" tick={{ fontSize: 8 }} interval={1} />
+                <YAxis tick={{ fontSize: 10 }} />
+                <Tooltip content={<ChartTooltip />} />
+                <Legend wrapperStyle={{ fontSize: 10 }} />
+                <Bar dataKey="yes" stackId="a" fill={AVAIL_COLORS.yes} name="Available" />
+                <Bar dataKey="partial" stackId="a" fill={AVAIL_COLORS.partial} name="Partial" />
+                <Bar dataKey="no" stackId="a" fill={AVAIL_COLORS.no} name="Missing" radius={[2, 2, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </SectionCard>
+      </div>
+
+      {/* Heatmap */}
+      <div className="mt-6">
+        <SectionCard title="Coverage Heatmap" subtitle="Each row is a facility; each column is a month. Green = available, yellow = partial, red = missing.">
+          <div className="overflow-x-auto max-h-[500px]">
+            <table className="text-[9px] border-collapse">
+              <thead className="sticky top-0 bg-white z-10">
+                <tr>
+                  <th className="text-left pr-2 pb-1 min-w-[120px] font-medium text-muted">Facility</th>
+                  {MONTH_LABELS.map((m, i) => (
+                    <th key={i} className="pb-1 px-px font-normal text-muted text-center whitespace-nowrap" style={{ writingMode: 'vertical-rl', height: 50 }}>
+                      {m}
+                    </th>
+                  ))}
+                  <th className="pl-2 pb-1 text-right font-medium text-muted">Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {facilities.map(f => {
+                  const lookup = new Map(f.monthlyData.map(m => [m.m_idx, m.m_avail]))
+                  let yes = 0, partial = 0
+                  for (let i = 0; i < 24; i++) {
+                    const a = lookup.get(i + 1) ?? lookup.get(i) ?? 'no'
+                    if (a === 'yes') yes++
+                    else if (a === 'partial') partial++
+                  }
+                  const pct = Math.round((yes + partial * 0.5) / 24 * 100)
+                  return (
+                    <tr key={f._uuid} className="border-b border-border/30">
+                      <td className="pr-2 py-px truncate max-w-[140px] font-medium" title={f.pre_fname}>{f.pre_fname}</td>
+                      {Array.from({ length: 24 }, (_, i) => {
+                        const avail = lookup.get(i + 1) ?? lookup.get(i) ?? 'no'
+                        return (
+                          <td key={i} className="px-px py-px">
+                            <div
+                              className="w-3 h-3 rounded-sm mx-auto"
+                              style={{ backgroundColor: AVAIL_COLORS[avail] }}
+                              title={`${MONTH_LABELS[i]}: ${avail}`}
+                            />
+                          </td>
+                        )
+                      })}
+                      <td className="pl-2 py-px text-right font-medium">{pct}%</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+      </div>
+
+      {/* Facility / LGA table toggle */}
+      <div className="mt-6">
+        <SectionCard
+          title={view === 'facility' ? 'Facility-Level Availability' : 'LGA-Level Availability'}
+          subtitle={view === 'facility' ? `${stats.facilityRows.length} facilities sorted by coverage (lowest first)` : `${stats.lgaRows.length} LGAs sorted by coverage`}
+        >
+          <div className="flex gap-2 mb-4">
+            <button onClick={() => setView('facility')} className={view === 'facility' ? 'tab-btn tab-btn-active' : 'tab-btn'}>By Facility</button>
+            <button onClick={() => setView('lga')} className={view === 'lga' ? 'tab-btn tab-btn-active' : 'tab-btn'}>By LGA</button>
+          </div>
+
+          {view === 'facility' ? (
+            <div className="overflow-x-auto max-h-96">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">Facility</th>
+                    <th className="pb-2 pr-3">LGA</th>
+                    <th className="pb-2 pr-3">State</th>
+                    <th className="pb-2 pr-3 text-right">Available</th>
+                    <th className="pb-2 pr-3 text-right">Partial</th>
+                    <th className="pb-2 pr-3 text-right">Missing</th>
+                    <th className="pb-2 pr-3 text-right">Score</th>
+                    <th className="pb-2 w-32">Coverage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stats.facilityRows.map((r, i) => (
+                    <tr key={i} className="border-b border-border/50">
+                      <td className="py-2 pr-3 font-medium">{r.name}</td>
+                      <td className="py-2 pr-3 text-muted">{r.lga}</td>
+                      <td className="py-2 pr-3 text-muted">{r.state}</td>
+                      <td className="py-2 pr-3 text-right text-success">{r.yes}</td>
+                      <td className="py-2 pr-3 text-right text-warning">{r.partial}</td>
+                      <td className="py-2 pr-3 text-right text-danger">{r.no}</td>
+                      <td className="py-2 pr-3 text-right font-semibold">{r.pct}%</td>
+                      <td className="py-2">
+                        <div className="h-2 rounded-full bg-slate-100 overflow-hidden flex">
+                          <div className="h-full bg-success" style={{ width: `${r.yes / 24 * 100}%` }} />
+                          <div className="h-full bg-warning" style={{ width: `${r.partial / 24 * 100}%` }} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="overflow-x-auto max-h-96">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">LGA</th>
+                    <th className="pb-2 pr-3">State</th>
+                    <th className="pb-2 pr-3 text-right">Facilities</th>
+                    <th className="pb-2 pr-3 text-right">Available</th>
+                    <th className="pb-2 pr-3 text-right">Partial</th>
+                    <th className="pb-2 pr-3 text-right">Missing</th>
+                    <th className="pb-2 pr-3 text-right">Score</th>
+                    <th className="pb-2 w-32">Coverage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stats.lgaRows.map((r, i) => (
+                    <tr key={i} className="border-b border-border/50">
+                      <td className="py-2 pr-3 font-medium">{r.label}</td>
+                      <td className="py-2 pr-3 text-muted">{r.state}</td>
+                      <td className="py-2 pr-3 text-right">{r.count}</td>
+                      <td className="py-2 pr-3 text-right text-success">{r.yes}</td>
+                      <td className="py-2 pr-3 text-right text-warning">{r.partial}</td>
+                      <td className="py-2 pr-3 text-right text-danger">{r.no}</td>
+                      <td className="py-2 pr-3 text-right font-semibold">{r.pct}%</td>
+                      <td className="py-2">
+                        <div className="h-2 rounded-full bg-slate-100 overflow-hidden flex">
+                          <div className="h-full bg-success" style={{ width: `${r.yes / r.total * 100}%` }} />
+                          <div className="h-full bg-warning" style={{ width: `${r.partial / r.total * 100}%` }} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+    </>
   )
 }
