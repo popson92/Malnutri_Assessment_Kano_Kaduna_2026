@@ -1,6 +1,7 @@
 import type { FacilityRecord, CaregiverRecord, LgaSummary, State } from '@/types'
 import { LGA_MAPPINGS, SAMPLING_TARGETS, CAREGIVER_TARGET_PER_FACILITY, getLgaLabel } from '@/config/geo'
 import { getLgaTarget } from '@/data/samplingFrame'
+import { getTeam } from '@/data/teamRoster'
 
 export function countByOutcome(facilities: FacilityRecord[]) {
   const counts: Record<string, number> = {}
@@ -52,34 +53,55 @@ export function replacementCount(facilities: FacilityRecord[]) {
   return facilities.filter(f => f.a_repl === 'yes').length
 }
 
-export function teamPerformance(facilities: FacilityRecord[], caregivers: CaregiverRecord[]) {
-  const teams = new Map<string, {
-    team: string
-    state: string
-    visited: number
-    completed: number
-    pending: number
-    cgInterviews: number
-    qualityFlags: number
-    lastSubmission: string
-  }>()
+export interface TeamStats {
+  team: string
+  state: string
+  lga: string
+  rosterLabel: string | null
+  dc1: string | null
+  dc2: string | null
+  visited: number
+  completed: number
+  pending: number
+  cgInterviews: number
+  cgTarget: number
+  qualityFlags: number
+  avgCompleteness: number
+  lastSubmission: string
+  facilities: string[]
+  daysActive: number
+}
+
+export function teamPerformance(facilities: FacilityRecord[], caregivers: CaregiverRecord[]): TeamStats[] {
+  const teams = new Map<string, TeamStats>()
 
   for (const f of facilities) {
-    const t = teams.get(f.a_team) ?? {
+    const existing = teams.get(f.a_team)
+    const roster = getTeam(f.a_team)
+    const t: TeamStats = existing ?? {
       team: f.a_team,
-      state: f.a_state,
+      state: roster?.state ?? f.a_state,
+      lga: roster?.lga ?? f.a_lga,
+      rosterLabel: roster ? `${roster.team}` : null,
+      dc1: roster?.dc1 ?? null,
+      dc2: roster?.dc2 ?? null,
       visited: 0,
       completed: 0,
       pending: 0,
       cgInterviews: 0,
+      cgTarget: 0,
       qualityFlags: 0,
+      avgCompleteness: 0,
       lastSubmission: '',
+      facilities: [],
+      daysActive: 0,
     }
     t.visited++
     if (f.a_outcome === 'completed') t.completed++
     if (f.a_outcome === 'partial') t.pending++
     if (f.h_dq === 'low') t.qualityFlags++
     if (f._submission_time > t.lastSubmission) t.lastSubmission = f._submission_time
+    if (!t.facilities.includes(f.a_fac)) t.facilities.push(f.a_fac)
     teams.set(f.a_team, t)
   }
 
@@ -88,6 +110,12 @@ export function teamPerformance(facilities: FacilityRecord[], caregivers: Caregi
     if (t && c.c_contact === 'yes' && c.c_consent === 'yes') {
       t.cgInterviews++
     }
+  }
+
+  for (const t of teams.values()) {
+    t.cgTarget = t.completed * CAREGIVER_TARGET_PER_FACILITY
+    const dates = new Set(facilities.filter(f => f.a_team === t.team && f.a_date).map(f => f.a_date))
+    t.daysActive = dates.size
   }
 
   return [...teams.values()].sort((a, b) => b.completed - a.completed)
