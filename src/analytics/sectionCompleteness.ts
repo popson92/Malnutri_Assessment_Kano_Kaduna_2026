@@ -21,7 +21,7 @@ export interface FacilityCompleteness {
 const SECTION_DEFS: { section: string; label: string; fields: (keyof FacilityRecord)[]; conditional?: (f: FacilityRecord) => boolean }[] = [
   {
     section: 'A', label: 'Identification',
-    fields: ['a_date', 'a_team', 'a_state', 'a_lga', 'a_fac', 'pre_fname', 'a_type', 'a_outcome'],
+    fields: ['a_date', 'a_team', 'a_dc', 'a_state', 'a_lga', 'a_fac', 'pre_fname', 'a_type', 'a_outcome'],
   },
   {
     section: 'B', label: 'Facility Status',
@@ -30,22 +30,22 @@ const SECTION_DEFS: { section: string; label: string; fields: (keyof FacilityRec
   },
   {
     section: 'C', label: 'Monthly Admissions',
-    fields: ['c_tot_rep', 'c_tot_ver', 'c_months_avail', 'c_tot_cured', 'c_tot_def', 'c_tot_died'],
+    fields: ['c_tot_rep', 'c_tot_ver', 'c_tot_imam', 'c_tot_dhis2', 'c_months_avail', 'c_tot_cured', 'c_tot_def', 'c_tot_died', 'c_sach_adm'],
     conditional: f => f.a_outcome === 'completed',
   },
   {
     section: 'D', label: 'Patient Records',
-    fields: ['d_rev', 'd_valid', 'd_invalid', 'd_unver'],
+    fields: ['d_rev', 'd_valid', 'd_invalid', 'd_unver', 'd_sam', 'd_pc'],
     conditional: f => f.a_outcome === 'completed',
   },
   {
     section: 'E', label: 'RUTF Verification',
-    fields: ['e1', 'e_phys', 'e_match', 'e_unexp'],
+    fields: ['e1', 'e_phys', 'e_match', 'e_unexp', 'e_acc_sach'],
     conditional: f => f.a_outcome === 'completed',
   },
   {
     section: 'H', label: 'Assessment Summary',
-    fields: ['h_dq', 'h_func_cls', 'h_mech'],
+    fields: ['h_dq', 'h_func_cls', 'h_mech', 'h_x2', 'h_x3'],
     conditional: f => f.a_outcome === 'completed',
   },
 ]

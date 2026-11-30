@@ -204,6 +204,24 @@ export const QUALITY_RULES: QualityRule[] = [
   },
   {
     id: 'DQ008',
+    name: 'Register vs IMAM admissions divergence',
+    type: 'consistency',
+    description: 'Large divergence between register-counted and IMAM-reported total admissions',
+    indicator: 'admin_divergence',
+    requiredFields: ['c_tot_ver', 'c_tot_imam'],
+    severity: 'warning',
+    rationale: 'Large divergence between register and IMAM data sources may indicate reporting inconsistencies',
+    recommendation: 'Compare register entries with IMAM monthly reports for specific months',
+    evaluate: (f) => {
+      if (f.c_tot_ver == null || f.c_tot_imam == null || f.c_tot_imam === 0) return []
+      const ratio = f.c_tot_ver / f.c_tot_imam
+      if (ratio >= 0.5 && ratio <= 2.0) return []
+      return [makeFlag(f, QUALITY_RULES[7], null, ratio.toFixed(2), '0.5–2.0', ratio - 1,
+        `Register-counted admissions (${f.c_tot_ver}) and IMAM-reported admissions (${f.c_tot_imam}) show a ${ratio.toFixed(1)}x divergence. This may reflect differences in reporting period, definition, or data quality.`)]
+    },
+  },
+  {
+    id: 'DQ009',
     name: 'Missing GPS coordinates',
     type: 'completeness',
     description: 'No GPS coordinates captured during the facility visit',
@@ -214,7 +232,7 @@ export const QUALITY_RULES: QualityRule[] = [
     recommendation: 'Ensure GPS is captured on subsequent visits',
     evaluate: (f) => {
       if (f.a_lat != null && f.a_lon != null) return []
-      return [makeFlag(f, QUALITY_RULES[7], null, 'missing', 'valid coordinates', null,
+      return [makeFlag(f, QUALITY_RULES[8], null, 'missing', 'valid coordinates', null,
         'No valid GPS coordinates were captured during this facility visit. Location evidence supports visit verification.')]
     },
   },

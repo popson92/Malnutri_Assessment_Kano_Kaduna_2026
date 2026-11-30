@@ -1,4 +1,4 @@
-export { ChartTooltip } from './ChartTooltip'
+export { ChartTooltip, type ChartTooltipProps } from './ChartTooltip'
 export { DrilldownPanel } from './DrilldownPanel'
 export { useChartDrilldown } from './useChartDrilldown'
 export { computeDrilldown, computeCountDrilldown } from './computeDrilldown'
