@@ -35,6 +35,7 @@ export interface FacilityRecord {
   // Section A: Facility identification
   a_date: string
   a_team: string
+  a_dc: string
   a_sup: string
   a_state: State
   a_lga: string
@@ -60,13 +61,13 @@ export interface FacilityRecord {
   a_arrive: string
 
   // Section B: Treatment-site status
-  b1: string // open/no/partially/not_reached
-  b2: string // SAM OTP available
-  b5: string // SC
-  b9: number | null // trained staff
-  b18: string // OTP register
-  b19: string // patient cards
-  b20: string // monthly summary
+  b1: string
+  b2: string
+  b5: string
+  b9: number | null
+  b18: string
+  b19: string
+  b20: string
   b27: FunctionalityRating | null
 
   // Section C: Monthly admissions (aggregated)
@@ -87,6 +88,7 @@ export interface FacilityRecord {
   c_norutf_adm: number | null
   c_rrec: number | null
   c_rdisp: number | null
+  c_sach_adm: number | null
 
   // Section D: Patient records (aggregated)
   d_rev: number | null
@@ -95,30 +97,35 @@ export interface FacilityRecord {
   d_unver: number | null
   d_alt: number | null
   d_comorb: number | null
+  d_sam: number | null
+  d_pc: number | null
 
   // Section E: RUTF
-  e1: string // stock card available
+  e1: string
   e_acc: number | null
+  e_acc_sach: number | null
   e_courses: number | null
   e_unexp: number | null
   e_match: 'yes' | 'no' | null
   e_phys: number | null
 
-  // Section G: Summary
+  // Section H: Summary
   h_gap: number | null
   h_gap_v: number | null
+  h_x2: string | null
+  h_x3: string | null
   h_mech: string[]
   h_dq: DataQualityRating | null
   h_func_cls: FunctionalityRating | null
   h_anom: string | null
 
-  // Section H: Visit outcome
+  // Visit outcome
   a_outcome: VisitOutcome
   z_gps: string | null
 
   // Parameters
-  p_spc: number | null // sachets per carton
-  p_course: number | null // sachets per course
+  p_spc: number | null
+  p_course: number | null
   p_wastage: number | null
 
   // Monthly repeat data (flattened)
@@ -130,7 +137,9 @@ export interface MonthlyRecord {
   m_idx: number
   m_label: string
   m_avail: 'yes' | 'no' | 'partial'
-  m_rep: number | null
+  m_reg: string | null
+  m_reg_oth: string | null
+  m_prog: number | null
   m_new: number | null
   m_readm: number | null
   m_tin: number | null
@@ -145,8 +154,20 @@ export interface MonthlyRecord {
   m_card: 'yes' | 'no' | 'partial'
   m_rrec: number | null
   m_rdisp: number | null
+  m_notes: string | null
   m_imam: number | null
   m_dhis2: number | null
+  m_dhis2t: number | null
+  m_rutf_rep: number | null
+  m_imam_tin: number | null
+  m_imam_cured: number | null
+  m_imam_def: number | null
+  m_imam_died: number | null
+  m_imam_nonrec: number | null
+  m_imam_tout: number | null
+  m_imam_rrec: number | null
+  m_imam_rbal: number | null
+  m_dhis2_cmam: number | null
 }
 
 export interface PatientRecord {

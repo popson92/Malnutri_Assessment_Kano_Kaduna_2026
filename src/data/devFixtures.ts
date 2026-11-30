@@ -44,7 +44,9 @@ function genMonthly(): MonthlyRecord[] {
       m_idx: idx + 1,
       m_label: label,
       m_avail: avail as 'yes' | 'no' | 'partial',
-      m_rep: rep,
+      m_reg: hasData ? pick(['otp_register', 'tally_sheet', 'other'] as const) : null,
+      m_reg_oth: null,
+      m_prog: hasData ? rng(5, 40) : null,
       m_new: newAdm,
       m_readm: readm,
       m_tin: tin,
@@ -59,8 +61,20 @@ function genMonthly(): MonthlyRecord[] {
       m_card: hasData ? (rand() > 0.2 ? 'yes' : 'partial') : 'no',
       m_rrec: hasData ? rng(0, 300) : null,
       m_rdisp: hasData ? rng(0, 250) : null,
+      m_notes: null,
       m_imam: rep,
       m_dhis2: hasData ? (rep ?? 0) + rng(-2, 3) : null,
+      m_dhis2t: null,
+      m_rutf_rep: hasData ? rng(0, 400) : null,
+      m_imam_tin: hasData ? rng(0, 3) : null,
+      m_imam_cured: hasData ? rng(0, 10) : null,
+      m_imam_def: hasData ? rng(0, 3) : null,
+      m_imam_died: hasData ? rng(0, 1) : null,
+      m_imam_nonrec: hasData ? rng(0, 1) : null,
+      m_imam_tout: hasData ? rng(0, 2) : null,
+      m_imam_rrec: hasData ? rng(0, 400) : null,
+      m_imam_rbal: hasData ? rng(0, 500) : null,
+      m_dhis2_cmam: null,
     }
   })
 }
@@ -118,7 +132,7 @@ export function generateDevFacilities(): FacilityRecord[] {
       const monthly = isCompleted ? genMonthly() : []
       const patients = isCompleted ? genPatients(rng(3, 5)) : []
 
-      const totRep = monthly.reduce((s, m) => s + (m.m_rep ?? 0), 0)
+      const totRep = monthly.reduce((s, m) => s + (m.m_imam ?? 0), 0)
       const totVer = monthly.reduce((s, m) => s + (m.m_sumin ?? 0), 0)
       const totCured = monthly.reduce((s, m) => s + (m.m_cured ?? 0), 0)
       const totDef = monthly.reduce((s, m) => s + (m.m_def ?? 0), 0)
@@ -147,6 +161,7 @@ export function generateDevFacilities(): FacilityRecord[] {
         today: visitDate,
         a_date: visitDate,
         a_team: team,
+        a_dc: `${team}-DC1`,
         a_sup: pick(supervisors),
         a_state: state,
         a_lga: lga.koboCode,
@@ -195,20 +210,26 @@ export function generateDevFacilities(): FacilityRecord[] {
         c_norutf_adm: isCompleted ? rng(0, 10) : null,
         c_rrec: isCompleted ? rrec : null,
         c_rdisp: isCompleted ? rdisp : null,
+        c_sach_adm: isCompleted && totVer > 0 ? parseFloat((rdisp / totVer).toFixed(1)) : null,
         d_rev: isCompleted ? patients.length : null,
         d_valid: isCompleted ? patients.filter(p => p.r_class === 'valid').length : null,
         d_invalid: isCompleted ? patients.filter(p => p.r_class === 'invalid').length : null,
         d_unver: isCompleted ? patients.filter(p => p.r_class === 'unverifiable').length : null,
         d_alt: isCompleted ? patients.filter(p => p.r_class === 'alternative').length : null,
         d_comorb: isCompleted ? patients.filter(p => p.r_class === 'comorbidity').length : null,
+        d_sam: isCompleted ? patients.filter(p => p.r_sam === 'Yes').length : null,
+        d_pc: isCompleted ? patients.filter(p => p.r_class === 'valid' && p.r_rutf === 'yes').length : null,
         e1: isCompleted ? 'yes_sighted' : 'no',
         e_acc: e_acc,
+        e_acc_sach: e_acc,
         e_courses: e_courses,
         e_unexp: e_unexp,
         e_match: isCompleted ? (rand() > 0.3 ? 'yes' : 'no') : null,
         e_phys: isCompleted ? rng(100, 2000) : null,
         h_gap: isCompleted && e_courses ? Math.round(totRep - e_courses) : null,
         h_gap_v: isCompleted && e_courses ? Math.round(totVer - e_courses) : null,
+        h_x2: null,
+        h_x3: null,
         h_mech: isCompleted ? [pick(['aggregation', 'duplicate', 'misclass', 'none'])] : [],
         h_dq: isCompleted ? pick(['high', 'medium', 'low']) : null,
         h_func_cls: isCompleted ? pick(['fully', 'partially', 'non']) : null,

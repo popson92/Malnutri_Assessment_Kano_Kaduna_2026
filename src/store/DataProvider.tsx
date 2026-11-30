@@ -38,21 +38,31 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const [fac, cg] = await Promise.all([fetchFacilities(), fetchCaregivers()])
       setAllFacilities(fac)
       setAllCaregivers(cg)
+
+      const awaitingSubmissions = fac.length === 0 && cg.length === 0
       setSyncStatus(prev => ({
         ...prev,
         facilityCount: fac.length,
         caregiverCount: cg.length,
         lastSync: new Date().toISOString(),
         connected: true,
-        error: null,
+        error: awaitingSubmissions
+          ? 'KoboToolbox connected — Awaiting submissions'
+          : null,
         dataMode: DATA_MODE,
       }))
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to fetch data'
+      const is404 = errorMsg.includes('404')
+      const isAuth = errorMsg.includes('401') || errorMsg.includes('403')
       setSyncStatus(prev => ({
         ...prev,
         connected: false,
-        error: `KoboToolbox connection failed: ${errorMsg}`,
+        error: is404
+          ? 'Asset not found or inaccessible — check asset UIDs'
+          : isAuth
+            ? 'Authentication failure — check API token'
+            : `KoboToolbox connection failed: ${errorMsg}`,
         dataMode: DATA_MODE,
       }))
     }
