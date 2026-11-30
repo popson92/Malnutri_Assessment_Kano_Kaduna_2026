@@ -1,43 +1,46 @@
 import { PageHeader, SectionCard } from '@/components/ui'
 import { useStore } from '@/store'
 import { SAMPLING_TARGETS, STRATUM_TARGETS } from '@/config/geo'
-import { REFERENCE_MONTHS, DEFAULT_PARAMS } from '@/config/fieldMappings'
+import { REFERENCE_MONTHS, DEFAULT_PARAMS, FORM_VERSIONS } from '@/config/fieldMappings'
 import { SAMPLING_WEIGHTS } from '@/data/samplingFrame'
+import { FACILITY_MASTER } from '@/data/facilityMaster'
+import { PRELOAD_RECORD_COUNT } from '@/data/monthlyPreload'
+import { TEAM_ROSTER, getAssignedTeams } from '@/data/teamRoster'
 
 export default function DataSettings() {
-  const { syncStatus, refreshData } = useStore()
+  const { syncStatus, refreshData, allFacilities } = useStore()
   const dataMode = syncStatus.dataMode === 'development' ? 'dev' : syncStatus.dataMode
+  const assignedTeams = getAssignedTeams()
+  const isAwaiting = syncStatus.error?.includes('Awaiting submissions')
+  const observedTeams = [...new Set(allFacilities.map(f => f.a_team).filter(Boolean))]
+  const unmatchedTeams = observedTeams.filter(t => !TEAM_ROSTER.some(r => r.code === t))
 
   return (
     <div>
       <PageHeader title="Data & Settings" description="Data source configuration, sync status and system parameters" />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <SectionCard title="Data Mode">
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <div className={`h-3 w-3 rounded-full ${dataMode === 'production' ? 'bg-success' : dataMode === 'testing' ? 'bg-amber-500' : 'bg-primary'}`} />
-              <span className="text-sm font-medium capitalize">{dataMode}</span>
-            </div>
-            <p className="text-xs text-muted">
-              {dataMode === 'dev' && 'Using locally generated development fixtures. No external API calls are made.'}
-              {dataMode === 'testing' && 'Using test data from KoboToolbox API with known dummy submissions.'}
-              {dataMode === 'production' && 'Connected to live KoboToolbox submissions. Data is real and confidential.'}
-            </p>
-            <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 text-xs">
-              <p className="font-medium text-blue-800">To switch data modes:</p>
-              <p className="mt-1 text-blue-700">Set <code className="bg-blue-100 px-1 rounded">DATA_MODE</code> in your <code className="bg-blue-100 px-1 rounded">.env</code> file to <code className="bg-blue-100 px-1 rounded">dev</code>, <code className="bg-blue-100 px-1 rounded">testing</code>, or <code className="bg-blue-100 px-1 rounded">production</code> and restart the application.</p>
-            </div>
-          </div>
-        </SectionCard>
-
-        <SectionCard title="Sync Status">
+        <SectionCard title="Data Source & Connection">
           <div className="space-y-3 text-xs">
+            <div className="flex items-center gap-3">
+              <div className={`h-3 w-3 rounded-full ${
+                isAwaiting ? 'bg-amber-500' :
+                syncStatus.connected ? 'bg-success' :
+                syncStatus.error ? 'bg-danger' : 'bg-primary'
+              }`} />
+              <span className="font-medium">
+                {isAwaiting ? 'Connected — Awaiting Submissions' :
+                 syncStatus.connected ? 'Connected' :
+                 syncStatus.error ? 'Error' : 'Idle'}
+              </span>
+            </div>
             <div className="grid grid-cols-2 gap-2">
+              <div><span className="text-muted">Data Mode:</span><p className="font-medium capitalize">{dataMode}</p></div>
               <div><span className="text-muted">Last Sync:</span><p className="font-medium">{syncStatus.lastSync ? new Date(syncStatus.lastSync).toLocaleString() : 'Never'}</p></div>
-              <div><span className="text-muted">Status:</span><p className={syncStatus.connected ? 'text-success' : 'text-muted'}>{syncStatus.connected ? 'Connected' : 'Idle'}</p></div>
               <div><span className="text-muted">Facility Submissions:</span><p className="font-medium">{syncStatus.facilityCount}</p></div>
               <div><span className="text-muted">Caregiver Submissions:</span><p className="font-medium">{syncStatus.caregiverCount}</p></div>
+              <div><span className="text-muted">Facility Form Version:</span><p className="font-medium">{FORM_VERSIONS.facility.current}</p></div>
+              <div><span className="text-muted">Caregiver Form Version:</span><p className="font-medium">{FORM_VERSIONS.caregiver.current}</p></div>
             </div>
             <button
               onClick={refreshData}
@@ -45,12 +48,57 @@ export default function DataSettings() {
             >
               Refresh Data
             </button>
-            {syncStatus.error && (
+            {syncStatus.error && !isAwaiting && (
               <div className="mt-2 rounded-lg bg-red-50 border border-red-200 p-3">
-                <p className="text-red-800 font-medium">Sync Error</p>
+                <p className="text-red-800 font-medium">Connection Error</p>
                 <p className="text-red-600 mt-1">{syncStatus.error}</p>
               </div>
             )}
+            {isAwaiting && (
+              <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
+                <p className="text-amber-800 font-medium">Awaiting Submissions</p>
+                <p className="text-amber-700 mt-1">The v6 KoboToolbox forms are connected but contain no submissions yet. Reference data (sampling frame, teams, administrative preload) are available.</p>
+              </div>
+            )}
+          </div>
+        </SectionCard>
+
+        <SectionCard title="Reference Datasets">
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Selected Facilities</span>
+              <span className="font-medium">{FACILITY_MASTER.length}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Monthly Preload Records</span>
+              <span className="font-medium">{PRELOAD_RECORD_COUNT.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Reference Period</span>
+              <span className="font-medium">{REFERENCE_MONTHS[0]} — {REFERENCE_MONTHS[REFERENCE_MONTHS.length - 1]}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Assigned Teams</span>
+              <span className="font-medium">{assignedTeams.length} (Kaduna)</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Observed Teams (submissions)</span>
+              <span className="font-medium">{observedTeams.length}</span>
+            </div>
+            {unmatchedTeams.length > 0 && (
+              <div className="flex justify-between py-1 border-b border-border/50">
+                <span className="text-muted">Unmatched Team IDs</span>
+                <span className="font-medium text-amber-600">{unmatchedTeams.length}</span>
+              </div>
+            )}
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Preload Version</span>
+              <span className="font-medium">2026-11-30 (corrected)</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Sampling Frame Version</span>
+              <span className="font-medium">2026-11-30</span>
+            </div>
           </div>
         </SectionCard>
 
@@ -174,35 +222,24 @@ export default function DataSettings() {
           </div>
         </SectionCard>
 
-        <SectionCard title="Reference Period">
-          <div className="space-y-2 text-xs">
-            <p className="text-muted">{REFERENCE_MONTHS.length} months: {REFERENCE_MONTHS[0]} to {REFERENCE_MONTHS[REFERENCE_MONTHS.length - 1]}</p>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {REFERENCE_MONTHS.map(m => (
-                <span key={m} className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">{m}</span>
-              ))}
-            </div>
-          </div>
-        </SectionCard>
-
         <SectionCard title="KoboToolbox Configuration">
           <div className="space-y-2 text-xs">
             <div className="rounded-lg bg-amber-50 border border-amber-200 p-3">
-              <p className="text-amber-800 font-medium">Credentials are stored in a local .env file (Git-ignored)</p>
+              <p className="text-amber-800 font-medium">Credentials are stored server-side only</p>
               <p className="mt-1 text-amber-700">The API token is never exposed in browser code. All KoboToolbox API calls are proxied through Netlify Functions.</p>
             </div>
             <div className="mt-3 space-y-1.5">
               <div className="flex justify-between py-1 border-b border-border/50">
                 <span className="text-muted">Base URL</span>
-                <span className="font-medium">{syncStatus.lastSync ? '(configured)' : 'Not configured'}</span>
+                <span className="font-medium">kf.kobotoolbox.org</span>
               </div>
               <div className="flex justify-between py-1 border-b border-border/50">
-                <span className="text-muted">Facility Asset</span>
-                <span className="font-medium">{syncStatus.lastSync ? '(configured)' : 'Not configured'}</span>
+                <span className="text-muted">Facility Asset UID</span>
+                <span className="font-mono text-[10px]">argvRAbX8juLVZr3KuGfw6</span>
               </div>
               <div className="flex justify-between py-1 border-b border-border/50">
-                <span className="text-muted">Caregiver Asset</span>
-                <span className="font-medium">{syncStatus.lastSync ? '(configured)' : 'Not configured'}</span>
+                <span className="text-muted">Caregiver Asset UID</span>
+                <span className="font-mono text-[10px]">aAn9MLAuUAH8dsAVBXWEv9</span>
               </div>
             </div>
           </div>
