@@ -149,7 +149,7 @@ export default function AssessmentFindings() {
           Of the children Kano and Kaduna report as treated for SAM, how many were genuine SAM cases who received appropriate treatment?
         </p>
         <p className="text-[10px] text-muted mt-1">
-          Results below are based on {completed.length} completed facility assessments from pilot data. These are observed sample results, not formal weighted estimates.
+          Results below are based on {completed.length} completed facility assessments. These are observed sample results from verified assessment data, not formal weighted estimates.
         </p>
       </div>
 

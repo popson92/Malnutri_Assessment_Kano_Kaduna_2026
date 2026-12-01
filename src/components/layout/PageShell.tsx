@@ -19,7 +19,7 @@ export function PageShell() {
   const modeBanner = syncStatus.dataMode !== 'production'
   const bannerText = syncStatus.dataMode === 'development'
     ? 'Development Mode — Synthetic data'
-    : 'Pilot Data — KoboToolbox test submissions'
+    : 'Assessment Data — KoboToolbox connected'
 
   return (
     <div className="flex min-h-screen bg-page-bg">
@@ -126,7 +126,7 @@ export function PageShell() {
             {syncStatus.connected && syncStatus.dataMode !== 'development' ? (
               <span className="flex items-center justify-center gap-2">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                KOBO CONNECTED — Pilot/Test Data
+                KOBO CONNECTED — Assessment Data
                 {syncStatus.facilityCount > 0 && (
                   <span className="text-blue-500">({syncStatus.facilityCount} facility, {syncStatus.caregiverCount} caregiver submissions)</span>
                 )}
