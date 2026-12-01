@@ -20,10 +20,10 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/fieldwork', label: 'Fieldwork Progress', icon: TrendingUp, group: 'Fieldwork Monitoring' },
   { to: '/geographic', label: 'Geographic & Photo', icon: MapPin, group: 'Fieldwork Monitoring' },
 
-  // Technical Analysis
-  { to: '/data-quality', label: 'Data Quality & Outliers', icon: ShieldCheck, group: 'Technical Analysis' },
-  { to: '/rutf', label: 'RUTF & Stockouts', icon: Package, group: 'Technical Analysis' },
-  { to: '/health-workers', label: 'Health Worker Perspectives', icon: UserCog, group: 'Technical Analysis' },
+  // Analysis
+  { to: '/data-quality', label: 'Data Quality & Outliers', icon: ShieldCheck, group: 'Analysis' },
+  { to: '/rutf', label: 'RUTF & Stockouts', icon: Package, group: 'Analysis' },
+  { to: '/health-workers', label: 'Health Worker Perspectives', icon: UserCog, group: 'Analysis' },
 
   // Deep Dive & Action
   { to: '/facility', label: 'Facility Explorer', icon: Building2, group: 'Deep Dive & Action' },
@@ -36,7 +36,7 @@ export const NAV_ITEMS: NavItem[] = [
 export const NAV_GROUPS = [
   'Assessment Intelligence',
   'Fieldwork Monitoring',
-  'Technical Analysis',
+  'Analysis',
   'Deep Dive & Action',
   'Administration',
 ]

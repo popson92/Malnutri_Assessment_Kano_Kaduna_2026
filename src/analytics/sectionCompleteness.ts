@@ -24,23 +24,28 @@ const SECTION_DEFS: { section: string; label: string; fields: (keyof FacilityRec
     fields: ['a_date', 'a_team', 'a_dc', 'a_state', 'a_lga', 'a_fac', 'pre_fname', 'a_type', 'a_outcome'],
   },
   {
-    section: 'B', label: 'Facility Status',
+    section: 'B', label: 'Treatment-site Status',
     fields: ['b1', 'b2', 'b9', 'b18', 'b19', 'b20', 'b27'],
     conditional: f => f.a_outcome === 'completed',
   },
   {
-    section: 'C', label: 'Monthly Admissions',
+    section: 'C', label: 'Staff Interview',
+    fields: ['f1', 'f16'],
+    conditional: f => f.a_outcome === 'completed',
+  },
+  {
+    section: 'D', label: 'Monthly Admissions',
     fields: ['c_tot_rep', 'c_tot_ver', 'c_tot_imam', 'c_tot_dhis2', 'c_months_avail', 'c_tot_cured', 'c_tot_def', 'c_tot_died', 'c_sach_adm'],
     conditional: f => f.a_outcome === 'completed',
   },
   {
-    section: 'D', label: 'Patient Records',
+    section: 'E', label: 'Patient Records',
     fields: ['d_rev', 'd_valid', 'd_invalid', 'd_unver', 'd_sam', 'd_pc'],
     conditional: f => f.a_outcome === 'completed',
   },
   {
-    section: 'E', label: 'RUTF Verification',
-    fields: ['e1', 'e_phys', 'e_match', 'e_unexp', 'e_acc_sach'],
+    section: 'F', label: 'Stock Cards & RUTF',
+    fields: ['e1', 'e_acc_sach', 'e_courses', 'e_phys', 'e_match'],
     conditional: f => f.a_outcome === 'completed',
   },
   {

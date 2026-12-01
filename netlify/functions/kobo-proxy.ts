@@ -23,6 +23,23 @@ function json(statusCode: number, body: unknown) {
 
 const ALLOWED_ASSETS = new Set(['facility', 'caregiver'])
 
+const CAREGIVER_SENSITIVE_PREFIXES = [
+  'p/', 'g/c_name',
+]
+const CAREGIVER_SENSITIVE_EXACT = new Set([
+  'k/k_gps',
+])
+
+function stripCaregiverSensitive(record: Record<string, unknown>): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (CAREGIVER_SENSITIVE_EXACT.has(key)) continue
+    if (CAREGIVER_SENSITIVE_PREFIXES.some(p => key.startsWith(p))) continue
+    cleaned[key] = value
+  }
+  return cleaned
+}
+
 const handler: Handler = async (event: HandlerEvent) => {
   if (event.httpMethod === 'OPTIONS') return json(204, '')
 
@@ -51,10 +68,16 @@ const handler: Handler = async (event: HandlerEvent) => {
     }
 
     const data = await res.json()
+
+    let results = data.results as Record<string, unknown>[]
+    if (asset === 'caregiver') {
+      results = results.map(stripCaregiverSensitive)
+    }
+
     return json(200, {
       count: data.count,
       next: data.next,
-      results: data.results,
+      results,
     })
   } catch (err) {
     return json(502, { error: 'Failed to reach KoboToolbox API' })

@@ -205,12 +205,18 @@ export default function FacilityExplorer() {
         const label = m.m_label || `Month ${m.m_idx}`
         const existing = monthMap.get(label) ?? { regAdm: 0, implied: 0 }
         existing.regAdm += m.m_sumin ?? 0
-        const sachets = m.m_rdisp ?? 0
-        const { sachetsPerCourse, wastageAllowance } = DEFAULT_PARAMS
-        if (sachets > 0) {
-          existing.implied += Math.floor(sachets / (sachetsPerCourse * (1 + wastageAllowance)))
-        }
         monthMap.set(label, existing)
+      }
+      if (f.e_courses != null && f.c_months_avail != null && f.c_months_avail > 0) {
+        const perMonth = f.e_courses / f.c_months_avail
+        for (const m of f.monthlyData) {
+          if (m.m_avail === 'yes') {
+            const label = m.m_label || `Month ${m.m_idx}`
+            const existing = monthMap.get(label) ?? { regAdm: 0, implied: 0 }
+            existing.implied += Math.round(perMonth)
+            monthMap.set(label, existing)
+          }
+        }
       }
     }
     return [...monthMap.entries()]

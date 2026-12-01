@@ -1,4 +1,4 @@
-import type { FacilityRecord, CaregiverRecord, State, VisitOutcome, MonthlyRecord, PatientRecord } from '@/types'
+import type { FacilityRecord, CaregiverRecord, State, VisitOutcome, MonthlyRecord, PatientRecord, StockCardRecord, PartnerRecord, ContactOutcome } from '@/types'
 import { LGA_MAPPINGS, SAMPLING_TARGETS } from '@/config/geo'
 import { REFERENCE_MONTHS } from '@/config/fieldMappings'
 import { LGA_ALLOCATIONS } from '@/data/samplingFrame'
@@ -58,9 +58,6 @@ function genMonthly(): MonthlyRecord[] {
       m_nonresp: hasData ? rng(0, 1) : null,
       m_disc: hasData && rep != null && sumin != null ? rep - sumin : null,
       m_stock: hasData ? (rand() > 0.85 ? 'yes' : 'no') : 'unknown',
-      m_card: hasData ? (rand() > 0.2 ? 'yes' : 'partial') : 'no',
-      m_rrec: hasData ? rng(0, 300) : null,
-      m_rdisp: hasData ? rng(0, 250) : null,
       m_notes: null,
       m_imam: rep,
       m_dhis2: hasData ? (rep ?? 0) + rng(-2, 3) : null,
@@ -83,6 +80,8 @@ function genPatients(n: number): PatientRecord[] {
   const classes = ['valid', 'valid', 'valid', 'invalid', 'unverifiable', 'alternative', 'comorbidity'] as const
   return Array.from({ length: n }, (_, i) => ({
     r_sn: i + 1,
+    r_line: i + 1,
+    r_role: (i < 3 ? 'Main' : 'Substitute') as 'Main' | 'Substitute',
     r_id: `P-${rng(100, 999)}`,
     r_adate: `2026-${String(rng(1, 8)).padStart(2, '0')}-${String(rng(1, 28)).padStart(2, '0')}`,
     r_age: rng(6, 59),
@@ -96,8 +95,65 @@ function genPatients(n: number): PatientRecord[] {
     r_sach: rng(28, 196),
     r_wks: rng(4, 16),
     r_out: pick(['cured', 'cured', 'default', 'active', 'transfer']),
+    r_ddate: `2026-${String(rng(3, 10)).padStart(2, '0')}-${String(rng(1, 28)).padStart(2, '0')}`,
     r_compl: pick(['complete', 'complete', 'partial', 'poor']),
     r_class: pick(classes),
+    r_pc: rand() > 0.3 ? rng(1, 4) : null,
+  }))
+}
+
+function genStockCards(): StockCardRecord[] {
+  const count = rng(1, 4)
+  const cards: StockCardRecord[] = []
+  let startMonth = rng(9, 12)
+  let startYear = 2024
+  for (let i = 0; i < count; i++) {
+    const endMonth = startMonth + rng(4, 8)
+    const endYear = startYear + Math.floor((endMonth - 1) / 12)
+    const endMo = ((endMonth - 1) % 12) + 1
+    const open = rng(50, 500)
+    const rec = rng(100, 1000)
+    const tin = rng(0, 50)
+    const disp = rng(100, 800)
+    const tout = rng(0, 30)
+    const loss = rng(0, 20)
+    const adj = rng(-20, 20)
+    const exp = open + rec + tin - disp - tout - loss + adj
+    cards.push({
+      ec_no: i + 1,
+      ec_from: `${startYear}-${String(((startMonth - 1) % 12) + 1).padStart(2, '0')}-01`,
+      ec_to: `${endYear}-${String(endMo).padStart(2, '0')}-28`,
+      ec_open: open,
+      ec_rec: rec,
+      ec_tin: tin,
+      ec_disp: disp,
+      ec_tout: tout,
+      ec_loss: loss,
+      ec_adj: adj,
+      ec_close: exp + (rand() > 0.7 ? rng(-10, 10) : 0),
+      ec_exp: exp,
+    })
+    startMonth = endMonth + 1
+    startYear = startYear + Math.floor((startMonth - 1) / 12)
+    startMonth = ((startMonth - 1) % 12) + 1
+    if (startYear > 2026 || (startYear === 2026 && startMonth > 8)) break
+  }
+  return cards
+}
+
+function genPartners(): PartnerRecord[] {
+  if (rand() > 0.6) return []
+  const count = rng(1, 3)
+  const codes = ['unicef', 'acf', 'save', 'evidenceact', 'msf', 'wfp', 'irc', 'chai']
+  const supports = ['rutf', 'training', 'superv', 'staff', 'data', 'community', 'equip']
+  return Array.from({ length: count }, () => ({
+    pt_code: pick(codes),
+    pt_name: '',
+    pt_support: Array.from({ length: rng(1, 3) }, () => pick(supports)),
+    pt_support_oth: null,
+    pt_since: pick(['lt3', '3to6', '6to12', 'gt12']),
+    pt_since_date: `2025-${String(rng(1, 12)).padStart(2, '0')}-01`,
+    pt_end: pick(['noend', 'dk', '6to12', 'gt12']),
   }))
 }
 
@@ -132,6 +188,8 @@ export function generateDevFacilities(): FacilityRecord[] {
       const monthly = isCompleted ? genMonthly() : []
       const patients = isCompleted ? genPatients(rng(3, 5)) : []
 
+      const stockCards = isCompleted ? genStockCards() : []
+      const partnerList = isCompleted ? genPartners() : []
       const totRep = monthly.reduce((s, m) => s + (m.m_imam ?? 0), 0)
       const totVer = monthly.reduce((s, m) => s + (m.m_sumin ?? 0), 0)
       const totCured = monthly.reduce((s, m) => s + (m.m_cured ?? 0), 0)
@@ -141,12 +199,11 @@ export function generateDevFacilities(): FacilityRecord[] {
       const exits = totCured + totDef + totDied + totNonresp
       const monthsAvail = monthly.filter(m => m.m_avail === 'yes').length
       const stockMonths = monthly.filter(m => m.m_stock === 'yes').length
-      const rrec = monthly.reduce((s, m) => s + (m.m_rrec ?? 0), 0)
-      const rdisp = monthly.reduce((s, m) => s + (m.m_rdisp ?? 0), 0)
 
       const e_acc = isCompleted ? rng(500, 5000) : null
-      const e_courses = e_acc ? Math.round(e_acc / 140) : null
-      const e_unexp = e_acc && rdisp ? e_acc - rdisp : null
+      const e_courses = e_acc ? Math.round(e_acc / (140 * 1.05)) : null
+      const e_phys_val = isCompleted ? rng(100, 2000) : null
+      const e_unexp = e_acc && e_phys_val ? e_phys_val - (e_acc - stockCards.reduce((s, c) => s + (c.ec_disp ?? 0), 0)) : null
 
       const facCode = `${state.substring(0, 2).toUpperCase()}_${lga.koboCode}_${String(i + 1).padStart(3, '0')}`
       const visitDate = `2026-11-${String(rng(10, 25)).padStart(2, '0')}`
@@ -193,6 +250,21 @@ export function generateDevFacilities(): FacilityRecord[] {
         b19: pick(['yes', 'no']),
         b20: pick(['yes_sighted', 'yes_not_sighted', 'no']),
         b27: isCompleted ? pick(['fully', 'partially', 'non']) : null,
+        b25: isCompleted ? pick(['yes', 'yes', 'no', 'dk']) : null,
+        b25_list: partnerList.map(p => p.pt_code),
+        b25_fund: isCompleted && partnerList.length > 0 ? pick(['yes', 'partly', 'no', 'dk']) : null,
+        b25_src: isCompleted && partnerList.length > 0 ? pick(['staff', 'partner', 'records']) : null,
+        partners: partnerList,
+
+        f1: isCompleted ? pick(['yes', 'no']) : null,
+        f1b: null,
+        f3: isCompleted ? rng(1, 15) : null,
+        f4: isCompleted ? pick(['nurse', 'chew', 'cho', 'other']) : null,
+        f7: isCompleted ? pick(['yes', 'no']) : null,
+        f8: isCompleted ? pick(['yes', 'no']) : null,
+        f16: isCompleted ? pick(['yes', 'no']) : null,
+        f17: null,
+
         c_tot_rep: isCompleted ? totRep : null,
         c_tot_ver: isCompleted ? totVer : null,
         c_tot_imam: isCompleted ? totRep : null,
@@ -207,10 +279,9 @@ export function generateDevFacilities(): FacilityRecord[] {
         c_cure: isCompleted && exits > 0 ? parseFloat((totCured / exits).toFixed(3)) : null,
         c_stock_months: isCompleted ? stockMonths : null,
         c_stock_adm: isCompleted ? rng(0, 20) : null,
-        c_norutf_adm: isCompleted ? rng(0, 10) : null,
-        c_rrec: isCompleted ? rrec : null,
-        c_rdisp: isCompleted ? rdisp : null,
-        c_sach_adm: isCompleted && totVer > 0 ? parseFloat((rdisp / totVer).toFixed(1)) : null,
+        c_sach_adm: isCompleted && totVer > 0 ? parseFloat((rng(50, 200) / totVer).toFixed(1)) : null,
+        d_n3: isCompleted ? 3 : null,
+        d_n: isCompleted ? patients.length : null,
         d_rev: isCompleted ? patients.length : null,
         d_valid: isCompleted ? patients.filter(p => p.r_class === 'valid').length : null,
         d_invalid: isCompleted ? patients.filter(p => p.r_class === 'invalid').length : null,
@@ -220,17 +291,47 @@ export function generateDevFacilities(): FacilityRecord[] {
         d_sam: isCompleted ? patients.filter(p => p.r_sam === 'Yes').length : null,
         d_pc: isCompleted ? patients.filter(p => p.r_class === 'valid' && p.r_rutf === 'yes').length : null,
         e1: isCompleted ? 'yes_sighted' : 'no',
+        ec_n: isCompleted ? stockCards.length : null,
+        e3: isCompleted ? rng(0, 500) : null,
+        e4: isCompleted ? rng(0, 300) : null,
+        e5: isCompleted ? [pick(['unicef', 'state', 'lga', 'other'])] : [],
+        e5_oth: null,
+        e5b: isCompleted ? rng(0, 200) : null,
+        e5c: [],
+        e5c_oth: null,
+        e5c_src: null,
+        e6: isCompleted ? rng(0, 100) : null,
+        e7: isCompleted ? rng(0, 50) : null,
+        e8: isCompleted ? rng(0, 30) : null,
+        e9: isCompleted ? rng(0, 50) : null,
+        e10: isCompleted ? rng(-20, 20) : null,
         e_acc: e_acc,
         e_acc_sach: e_acc,
+        e_acc_ct: isCompleted ? rng(300, 3000) : null,
         e_courses: e_courses,
         e_unexp: e_unexp,
+        e18: [],
+        e19: null,
+        e20: null,
+        e21_date: null,
+        e22: null,
+        e23: isCompleted ? rng(0, 60) : null,
+        e23b: null,
+        e24: null,
+        e_phys: e_phys_val,
         e_match: isCompleted ? (rand() > 0.3 ? 'yes' : 'no') : null,
-        e_phys: isCompleted ? rng(100, 2000) : null,
+        e26: null,
+        stockCards,
+        f15: isCompleted ? pick(['yes', 'no', null]) : null,
+
         h_gap: isCompleted && e_courses ? Math.round(totRep - e_courses) : null,
         h_gap_v: isCompleted && e_courses ? Math.round(totVer - e_courses) : null,
+        h_gap_dir: isCompleted && e_courses && totVer > e_courses ? 'adm_gt_rutf' : isCompleted && e_courses ? 'rutf_gt_adm' : null,
+        h_gap_mag: isCompleted && e_courses ? Math.abs(Math.round(totVer - e_courses)) : null,
         h_x2: null,
         h_x3: null,
         h_mech: isCompleted ? [pick(['aggregation', 'duplicate', 'misclass', 'none'])] : [],
+        h_mech_oth: null,
         h_dq: isCompleted ? pick(['high', 'medium', 'low']) : null,
         h_func_cls: isCompleted ? pick(['fully', 'partially', 'non']) : null,
         h_anom: null,
@@ -239,6 +340,7 @@ export function generateDevFacilities(): FacilityRecord[] {
         p_spc: 150,
         p_course: 140,
         p_wastage: 0.05,
+        p_tol: 0.20,
         monthlyData: monthly,
         patientRecords: patients,
       })
@@ -252,8 +354,8 @@ export function generateDevFacilities(): FacilityRecord[] {
 export function generateDevCaregivers(): CaregiverRecord[] {
   const caregivers: CaregiverRecord[] = []
   let id = 1
-  const categories = ['completed', 'active', 'defaulted_referred', 'substitute'] as const
-  const contacts = ['yes', 'yes', 'yes', 'no', 'untraceable'] as const
+  const categories = ['main', 'main', 'main', 'substitute'] as const
+  const contacts = ['yes', 'yes', 'yes', 'untraceable', 'unavailable', 'refused'] as const
   const barriers = ['none', 'distance', 'cost', 'stockout', 'staff', 'duties'] as const
 
   for (const state of ['kano', 'kaduna'] as State[]) {
@@ -270,7 +372,7 @@ export function generateDevCaregivers(): CaregiverRecord[] {
       const lga = lgaMapping
       const teamPrefix = state === 'kano' ? 'KN' : 'KD'
       const facCode = `${state.substring(0, 2).toUpperCase()}_${lga.koboCode}_${String(rng(1, 20)).padStart(3, '0')}`
-      const contact: 'yes' | 'no' | 'untraceable' = pick(contacts)
+      const contact: ContactOutcome = pick(contacts)
       const consent: 'yes' | 'no' | null = contact === 'yes' ? (rand() > 0.05 ? 'yes' : 'no') : null
 
       caregivers.push({
@@ -287,15 +389,21 @@ export function generateDevCaregivers(): CaregiverRecord[] {
         a_repl: 'no',
         a_fac: facCode,
         pre_fname: `${lga.label} PHC ${rng(1, 10)}`,
-        c_cat: pick(categories),
+        c_cat: pick(categories) as 'main' | 'substitute',
         c_no: i + 1,
         c_pid: `PID-${rng(1000, 9999)}`,
         c_contact: contact,
         c_meth: contact === 'yes' ? pick(['phone', 'home', 'facility']) : null,
         c_consent: consent,
+        c_status: contact !== 'yes' ? pick(['moved', 'deceased', 'number_changed', null]) : null,
+        c_attempts: contact !== 'yes' ? rng(1, 5) : null,
+        c_nocontact: contact !== 'yes' ? pick(['wrong_number', 'no_answer', 'not_available', null]) : null,
         m_rel: consent === 'yes' ? pick(['mother', 'father', 'grandmother']) : null,
-        m_age: consent === 'yes' ? rng(18, 45) : null,
-        m_edu: consent === 'yes' ? pick(['none', 'quranic', 'primary', 'secondary']) : null,
+        resp_sex: consent === 'yes' ? (rand() > 0.3 ? 'f' as const : 'm' as const) : null,
+        resp_age: consent === 'yes' ? rng(18, 55) : null,
+        resp_edu: consent === 'yes' ? pick(['none', 'quranic', 'primary', 'secondary', 'tertiary']) : null,
+        resp_mar: consent === 'yes' ? pick(['married', 'single', 'widowed', 'divorced']) : null,
+        resp_occ: consent === 'yes' ? pick(['farmer', 'trader', 'housewife', 'civil_servant', 'other']) : null,
         m_u5: consent === 'yes' ? rng(1, 5) : null,
         ch_age: consent === 'yes' ? rng(6, 59) : null,
         ch_sex: consent === 'yes' ? (rand() > 0.5 ? 'm' : 'f') : null,
@@ -306,6 +414,7 @@ export function generateDevCaregivers(): CaregiverRecord[] {
         ch_disch: consent === 'yes' ? pick(['active', 'cured', 'defaulted']) : null,
         c_attend: consent === 'yes' ? (rand() > 0.08 ? 'yes' : 'no') : null,
         c_cont: consent === 'yes' ? pick(['yes', 'yes', 'interrupted', 'no']) : null,
+        c_cont_dur: consent === 'yes' ? pick([null, '1wk', '2wk', '1mo', 'gt1mo']) : null,
         c_ref_completed: null,
         c_bar: consent === 'yes' ? pick(barriers) : null,
         c_cost: consent === 'yes' ? rng(0, 5000) : null,

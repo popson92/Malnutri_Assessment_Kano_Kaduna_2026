@@ -1,4 +1,8 @@
-import type { FacilityRecord, CaregiverRecord, MonthlyRecord, PatientRecord } from '@/types'
+import type {
+  FacilityRecord, CaregiverRecord, MonthlyRecord,
+  PatientRecord, StockCardRecord, PartnerRecord,
+} from '@/types'
+import { CAREGIVER_SENSITIVE_FIELDS } from '@/config/fieldMappings'
 
 const PROXY_URL = '/.netlify/functions/kobo-proxy'
 
@@ -16,6 +20,12 @@ function num(v: unknown): number | null {
 
 function str(v: unknown): string {
   return v == null ? '' : String(v)
+}
+
+function strArr(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(String)
+  const s = str(v)
+  return s ? s.split(' ').filter(Boolean) : []
 }
 
 function mapMonthly(raw: Record<string, unknown>): MonthlyRecord {
@@ -38,9 +48,6 @@ function mapMonthly(raw: Record<string, unknown>): MonthlyRecord {
     m_nonresp: num(g('m_nonresp')),
     m_disc: num(g('m_disc')),
     m_stock: (str(g('m_stock')) || 'unknown') as 'yes' | 'no' | 'unknown',
-    m_card: (str(g('m_card')) || 'no') as 'yes' | 'no' | 'partial',
-    m_rrec: num(g('m_rrec')),
-    m_rdisp: num(g('m_rdisp')),
     m_notes: str(g('m_notes')) || null,
     m_imam: num(g('m_imam')),
     m_dhis2: num(g('m_dhis2')) ?? num(g('m_dhis2_n')),
@@ -62,6 +69,8 @@ function mapPatient(raw: Record<string, unknown>): PatientRecord {
   const g = (key: string) => raw[`d/d_rec/${key}`]
   return {
     r_sn: num(g('r_sn')) ?? 0,
+    r_line: num(g('r_line')),
+    r_role: (str(g('r_role')) || null) as 'Main' | 'Substitute' | null,
     r_id: str(g('r_id')),
     r_adate: str(g('r_adate')) || null,
     r_age: num(g('r_age')),
@@ -75,8 +84,42 @@ function mapPatient(raw: Record<string, unknown>): PatientRecord {
     r_sach: num(g('r_sach')),
     r_wks: num(g('r_wks')),
     r_out: str(g('r_out')),
+    r_ddate: str(g('r_ddate')) || null,
     r_compl: str(g('r_compl')),
     r_class: (str(g('r_class')) || 'unverifiable') as PatientRecord['r_class'],
+    r_pc: num(g('r_pc')),
+  }
+}
+
+function mapStockCard(raw: Record<string, unknown>): StockCardRecord {
+  const g = (key: string) => raw[`e/e_card/${key}`]
+  return {
+    ec_no: num(g('ec_no')) ?? 0,
+    ec_from: str(g('ec_from')) || null,
+    ec_to: str(g('ec_to')) || null,
+    ec_open: num(g('ec_open')),
+    ec_rec: num(g('ec_rec')),
+    ec_tin: num(g('ec_tin')),
+    ec_disp: num(g('ec_disp')),
+    ec_tout: num(g('ec_tout')),
+    ec_loss: num(g('ec_loss')),
+    ec_adj: num(g('ec_adj')),
+    ec_close: num(g('ec_close')),
+    ec_exp: num(g('ec_exp')),
+  }
+}
+
+function mapPartner(raw: Record<string, unknown>): PartnerRecord {
+  const g = (key: string) => raw[`b/b_more/b_ptn/${key}`]
+  const support = g('pt_support')
+  return {
+    pt_code: str(g('pt_code')),
+    pt_name: str(g('pt_name')),
+    pt_support: Array.isArray(support) ? support.map(String) : str(support).split(' ').filter(Boolean),
+    pt_support_oth: str(g('pt_support_oth')) || null,
+    pt_since: str(g('pt_since')) || null,
+    pt_since_date: str(g('pt_since_date')) || null,
+    pt_end: str(g('pt_end')) || null,
   }
 }
 
@@ -86,6 +129,12 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
 
   const patientArr = (raw['d/d_rec'] ?? []) as Record<string, unknown>[]
   const patientRecords = patientArr.map(mapPatient)
+
+  const stockCardArr = (raw['e/e_card'] ?? []) as Record<string, unknown>[]
+  const stockCards = stockCardArr.map(mapStockCard)
+
+  const partnerArr = (raw['b/b_more/b_ptn'] ?? []) as Record<string, unknown>[]
+  const partners = partnerArr.map(mapPartner)
 
   const state = str(raw['a/a_state']).toLowerCase() as 'kano' | 'kaduna'
   const hmech = raw['h/h_mech']
@@ -134,6 +183,20 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
     b19: str(raw['b/b_more/b19']),
     b20: str(raw['b/b_more/b20']),
     b27: (str(raw['b/b_more/b27']) || null) as FacilityRecord['b27'],
+    b25: str(raw['b/b_more/b25']) || null,
+    b25_list: strArr(raw['b/b_more/b25_list']),
+    b25_fund: str(raw['b/b_more/b25_fund']) || null,
+    b25_src: str(raw['b/b_more/b25_src']) || null,
+    partners,
+
+    f1: str(raw['f/f1']) || null,
+    f1b: str(raw['f/f1b']) || null,
+    f3: num(raw['f/f3']),
+    f4: str(raw['f/f4']) || null,
+    f7: str(raw['f/f7']) || null,
+    f8: str(raw['f/f8']) || null,
+    f16: str(raw['f/f16']) || null,
+    f17: str(raw['f/f17']) || null,
 
     c_tot_rep: num(raw['c/c_tot_rep']),
     c_tot_ver: num(raw['c/c_tot_ver']),
@@ -149,11 +212,10 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
     c_cure: num(raw['c/c_cure']),
     c_stock_months: num(raw['c/c_stock_months']),
     c_stock_adm: num(raw['c/c_stock_adm']),
-    c_norutf_adm: num(raw['c/c_norutf_adm']),
-    c_rrec: num(raw['c/c_rrec']),
-    c_rdisp: num(raw['c/c_rdisp']),
     c_sach_adm: num(raw['c/c_sach_adm']),
 
+    d_n3: num(raw['d/d_n3']),
+    d_n: num(raw['d/d_n']),
     d_rev: num(raw['d/d_rev']),
     d_valid: num(raw['d/d_valid']),
     d_invalid: num(raw['d/d_invalid']),
@@ -164,18 +226,48 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
     d_pc: num(raw['d/d_pc']),
 
     e1: str(raw['e/e1']),
+    ec_n: num(raw['e/ec_n']),
+    e3: num(raw['e/e3']),
+    e4: num(raw['e/e4']),
+    e5: strArr(raw['e/e5']),
+    e5_oth: str(raw['e/e5_oth']) || null,
+    e5b: num(raw['e/e5b']),
+    e5c: strArr(raw['e/e5c']),
+    e5c_oth: str(raw['e/e5c_oth']) || null,
+    e5c_src: str(raw['e/e5c_src']) || null,
+    e6: num(raw['e/e6']),
+    e7: num(raw['e/e7']),
+    e8: num(raw['e/e8']),
+    e9: num(raw['e/e9']),
+    e10: num(raw['e/e10']),
     e_acc: num(raw['e/e_acc']),
     e_acc_sach: num(raw['e/e_acc_sach']),
+    e_acc_ct: num(raw['e/e_acc_ct']),
     e_courses: num(raw['e/e_courses']),
     e_unexp: num(raw['e/e_unexp']),
-    e_match: (str(raw['e/e_match']) || null) as 'yes' | 'no' | null,
+    e18: strArr(raw['e/e18']),
+    e19: str(raw['e/e19']) || null,
+    e20: str(raw['e/e20']) || null,
+    e21_date: str(raw['e/e21_date']) || null,
+    e22: num(raw['e/e22']),
+    e23: num(raw['e/e23']),
+    e23b: num(raw['e/e23b']),
+    e24: num(raw['e/e24']),
     e_phys: num(raw['e/e_phys']),
+    e_match: (str(raw['e/e_match']) || null) as 'yes' | 'no' | null,
+    e26: str(raw['e/e26']) || null,
+    stockCards,
+
+    f15: str(raw['fx/f15']) || null,
 
     h_gap: num(raw['h/h_gap']),
     h_gap_v: num(raw['h/h_gap_v']),
+    h_gap_dir: str(raw['h/h_gap_dir']) || null,
+    h_gap_mag: num(raw['h/h_gap_mag']),
     h_x2: str(raw['h/h_x2']) || null,
     h_x3: str(raw['h/h_x3']) || null,
     h_mech: mechArr,
+    h_mech_oth: str(raw['h/h_mech_oth']) || null,
     h_dq: (str(raw['h/h_dq']) || null) as FacilityRecord['h_dq'],
     h_func_cls: (str(raw['h/h_func_cls']) || null) as FacilityRecord['h_func_cls'],
     h_anom: str(raw['h/h_anom']) || null,
@@ -184,55 +276,72 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
     z_gps: str(raw['z/z_gps']) || null,
 
     p_spc: num(raw['p_spc']) ?? 150,
-    p_course: num(raw['p_course']) ?? 150,
+    p_course: num(raw['p_course']) ?? 140,
     p_wastage: num(raw['p_wastage']) ?? 0.05,
+    p_tol: num(raw['p_tol']) ?? 0.20,
 
     monthlyData,
     patientRecords,
   }
 }
 
+function stripSensitiveFields(record: Record<string, unknown>): Record<string, unknown> {
+  const cleaned = { ...record }
+  for (const field of CAREGIVER_SENSITIVE_FIELDS) {
+    delete cleaned[field]
+  }
+  return cleaned
+}
+
 function mapCaregiver(raw: Record<string, unknown>): CaregiverRecord {
-  const state = str(raw['a/a_state']).toLowerCase() as 'kano' | 'kaduna'
+  const safe = stripSensitiveFields(raw)
+  const state = str(safe['a/a_state']).toLowerCase() as 'kano' | 'kaduna'
 
   return {
-    _id: Number(raw._id) || 0,
-    _uuid: str(raw._uuid),
-    _submission_time: str(raw._submission_time),
-    _version: str(raw.__version__ ?? raw._version),
-    start: str(raw.start),
-    end: str(raw.end),
-    a_date: str(raw['a/a_date']),
-    a_team: str(raw['a/a_team']),
+    _id: Number(safe._id) || 0,
+    _uuid: str(safe._uuid),
+    _submission_time: str(safe._submission_time),
+    _version: str(safe.__version__ ?? safe._version),
+    start: str(safe.start),
+    end: str(safe.end),
+    a_date: str(safe['a/a_date']),
+    a_team: str(safe['a/a_team']),
     a_state: state,
-    a_lga: str(raw['a/a_lga']),
-    a_repl: str(raw['a/a_repl']) as 'yes' | 'no',
-    a_fac: str(raw['a/a_fac']),
-    pre_fname: str(raw['a/pre_fname']),
-    c_cat: str(raw['g/c_cat']) as CaregiverRecord['c_cat'],
-    c_no: num(raw['g/c_no']),
-    c_pid: str(raw['g/c_pid']),
-    c_contact: str(raw['g/c_contact']) as CaregiverRecord['c_contact'],
-    c_meth: str(raw['g/c_meth']) || null,
-    c_consent: (str(raw['g/c_consent']) || null) as 'yes' | 'no' | null,
-    m_rel: str(raw['m/m_rel']) || null,
-    m_age: num(raw['m/m_age']),
-    m_edu: str(raw['m/m_edu']) || null,
-    m_u5: num(raw['m/m_u5']),
-    ch_age: num(raw['ch/ch_age']),
-    ch_sex: (str(raw['ch/ch_sex']) || null) as 'm' | 'f' | null,
-    ch_adm_date: str(raw['ch/ch_adm_date']) || null,
-    ch_admtype: str(raw['ch/ch_admtype']) || null,
-    ch_ref: str(raw['ch/ch_ref']) || null,
-    ch_where: str(raw['ch/ch_where']) || null,
-    ch_disch: str(raw['ch/ch_disch']) || null,
-    c_attend: (str(raw['v/c_attend']) || null) as 'yes' | 'no' | null,
-    c_cont: (str(raw['v/c_cont']) || null) as CaregiverRecord['c_cont'],
-    c_ref_completed: (str(raw['v/c_ref_completed']) || null) as 'yes' | 'no' | 'dk' | null,
-    c_bar: str(raw['v/c_bar']) || null,
-    c_cost: num(raw['v/c_cost']),
-    c_untr: (str(raw['v/c_untr']) || null) as 'yes' | 'no' | null,
-    c_muac: num(raw['v/c_muac']),
+    a_lga: str(safe['a/a_lga']),
+    a_repl: str(safe['a/a_repl']) as 'yes' | 'no',
+    a_fac: str(safe['a/a_fac']),
+    pre_fname: str(safe['a/pre_fname']),
+    c_cat: (str(safe['g/c_cat']) || 'main') as CaregiverRecord['c_cat'],
+    c_no: num(safe['g/c_no']),
+    c_pid: str(safe['g/c_pid']),
+    c_contact: (str(safe['g/c_contact']) || 'other') as CaregiverRecord['c_contact'],
+    c_meth: str(safe['g/c_meth']) || null,
+    c_consent: (str(safe['g/c_consent']) || null) as 'yes' | 'no' | null,
+    c_status: str(safe['g/c_status']) || null,
+    c_attempts: num(safe['g/c_attempts']),
+    c_nocontact: str(safe['g/c_nocontact']) || null,
+    m_rel: str(safe['m/m_rel']) || null,
+    resp_sex: (str(safe['m/resp_sex']) || null) as 'm' | 'f' | null,
+    resp_age: num(safe['m/resp_age']),
+    resp_edu: str(safe['m/resp_edu']) || null,
+    resp_mar: str(safe['m/resp_mar']) || null,
+    resp_occ: str(safe['m/resp_occ']) || null,
+    m_u5: num(safe['m/m_u5']),
+    ch_age: num(safe['ch/ch_age']),
+    ch_sex: (str(safe['ch/ch_sex']) || null) as 'm' | 'f' | null,
+    ch_adm_date: str(safe['ch/ch_adm_date']) || null,
+    ch_admtype: str(safe['ch/ch_admtype']) || null,
+    ch_ref: str(safe['ch/ch_ref']) || null,
+    ch_where: str(safe['ch/ch_where']) || null,
+    ch_disch: str(safe['ch/ch_disch']) || null,
+    c_attend: (str(safe['v/c_attend']) || null) as 'yes' | 'no' | null,
+    c_cont: (str(safe['v/c_cont']) || null) as CaregiverRecord['c_cont'],
+    c_cont_dur: str(safe['v/c_cont_dur']) || null,
+    c_ref_completed: (str(safe['v/c_ref']) || null) as 'yes' | 'no' | 'dk' | null,
+    c_bar: str(safe['v/c_bar']) || null,
+    c_cost: num(safe['v/c_cost']),
+    c_untr: (str(safe['v/c_untr']) || null) as 'yes' | 'no' | null,
+    c_muac: num(safe['v/c_muac']),
   }
 }
 

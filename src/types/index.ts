@@ -20,8 +20,33 @@ export type FunctionalityRating = 'fully' | 'partially' | 'non'
 export type DataQualityRating = 'high' | 'medium' | 'low'
 export type RecordClassification = 'valid' | 'invalid' | 'unverifiable' | 'alternative' | 'comorbidity'
 
-export type CaregiverCategory = 'completed' | 'active' | 'defaulted_referred' | 'substitute'
-export type ContactOutcome = 'yes' | 'no' | 'untraceable'
+export type CaregiverCategory = 'main' | 'substitute'
+export type ContactOutcome = 'yes' | 'untraceable' | 'unavailable' | 'refused' | 'other'
+
+export interface StockCardRecord {
+  ec_no: number
+  ec_from: string | null
+  ec_to: string | null
+  ec_open: number | null
+  ec_rec: number | null
+  ec_tin: number | null
+  ec_disp: number | null
+  ec_tout: number | null
+  ec_loss: number | null
+  ec_adj: number | null
+  ec_close: number | null
+  ec_exp: number | null
+}
+
+export interface PartnerRecord {
+  pt_code: string
+  pt_name: string
+  pt_support: string[]
+  pt_support_oth: string | null
+  pt_since: string | null
+  pt_since_date: string | null
+  pt_end: string | null
+}
 
 export interface FacilityRecord {
   _id: number
@@ -60,7 +85,7 @@ export interface FacilityRecord {
   a_lead: string
   a_arrive: string
 
-  // Section B: Treatment-site status
+  // Section B: Treatment-site status and partners
   b1: string
   b2: string
   b5: string
@@ -69,8 +94,23 @@ export interface FacilityRecord {
   b19: string
   b20: string
   b27: FunctionalityRating | null
+  b25: string | null
+  b25_list: string[]
+  b25_fund: string | null
+  b25_src: string | null
+  partners: PartnerRecord[]
 
-  // Section C: Monthly admissions (aggregated)
+  // Section C: Staff interview (group f)
+  f1: string | null
+  f1b: string | null
+  f3: number | null
+  f4: string | null
+  f7: string | null
+  f8: string | null
+  f16: string | null
+  f17: string | null
+
+  // Section D: Monthly admissions (group c, aggregated)
   c_tot_rep: number | null
   c_tot_ver: number | null
   c_tot_imam: number | null
@@ -85,12 +125,11 @@ export interface FacilityRecord {
   c_cure: number | null
   c_stock_months: number | null
   c_stock_adm: number | null
-  c_norutf_adm: number | null
-  c_rrec: number | null
-  c_rdisp: number | null
   c_sach_adm: number | null
 
-  // Section D: Patient records (aggregated)
+  // Section E: Patient records (group d, aggregated)
+  d_n3: number | null
+  d_n: number | null
   d_rev: number | null
   d_valid: number | null
   d_invalid: number | null
@@ -100,21 +139,52 @@ export interface FacilityRecord {
   d_sam: number | null
   d_pc: number | null
 
-  // Section E: RUTF
+  // Section F: RUTF stock cards (group e)
   e1: string
+  ec_n: number | null
+  e3: number | null
+  e4: number | null
+  e5: string[]
+  e5_oth: string | null
+  e5b: number | null
+  e5c: string[]
+  e5c_oth: string | null
+  e5c_src: string | null
+  e6: number | null
+  e7: number | null
+  e8: number | null
+  e9: number | null
+  e10: number | null
   e_acc: number | null
   e_acc_sach: number | null
+  e_acc_ct: number | null
   e_courses: number | null
   e_unexp: number | null
-  e_match: 'yes' | 'no' | null
+  e18: string[]
+  e19: string | null
+  e20: string | null
+  e21_date: string | null
+  e22: number | null
+  e23: number | null
+  e23b: number | null
+  e24: number | null
   e_phys: number | null
+  e_match: 'yes' | 'no' | null
+  e26: string | null
+  stockCards: StockCardRecord[]
+
+  // Section G: Follow-up (group fx)
+  f15: string | null
 
   // Section H: Summary
   h_gap: number | null
   h_gap_v: number | null
+  h_gap_dir: string | null
+  h_gap_mag: number | null
   h_x2: string | null
   h_x3: string | null
   h_mech: string[]
+  h_mech_oth: string | null
   h_dq: DataQualityRating | null
   h_func_cls: FunctionalityRating | null
   h_anom: string | null
@@ -127,8 +197,9 @@ export interface FacilityRecord {
   p_spc: number | null
   p_course: number | null
   p_wastage: number | null
+  p_tol: number | null
 
-  // Monthly repeat data (flattened)
+  // Repeat data
   monthlyData: MonthlyRecord[]
   patientRecords: PatientRecord[]
 }
@@ -151,9 +222,6 @@ export interface MonthlyRecord {
   m_nonresp: number | null
   m_disc: number | null
   m_stock: 'yes' | 'no' | 'unknown'
-  m_card: 'yes' | 'no' | 'partial'
-  m_rrec: number | null
-  m_rdisp: number | null
   m_notes: string | null
   m_imam: number | null
   m_dhis2: number | null
@@ -172,6 +240,8 @@ export interface MonthlyRecord {
 
 export interface PatientRecord {
   r_sn: number
+  r_line: number | null
+  r_role: 'Main' | 'Substitute' | null
   r_id: string
   r_adate: string | null
   r_age: number | null
@@ -185,8 +255,10 @@ export interface PatientRecord {
   r_sach: number | null
   r_wks: number | null
   r_out: string
+  r_ddate: string | null
   r_compl: string
   r_class: RecordClassification
+  r_pc: number | null
 }
 
 export interface CaregiverRecord {
@@ -212,11 +284,17 @@ export interface CaregiverRecord {
   c_contact: ContactOutcome
   c_meth: string | null
   c_consent: 'yes' | 'no' | null
+  c_status: string | null
+  c_attempts: number | null
+  c_nocontact: string | null
 
   // Section C: Respondent demographics
   m_rel: string | null
-  m_age: number | null
-  m_edu: string | null
+  resp_sex: 'm' | 'f' | null
+  resp_age: number | null
+  resp_edu: string | null
+  resp_mar: string | null
+  resp_occ: string | null
   m_u5: number | null
 
   // Section E: Child and treatment
@@ -231,6 +309,7 @@ export interface CaregiverRecord {
   // Section F: Service verification
   c_attend: 'yes' | 'no' | null
   c_cont: 'yes' | 'interrupted' | 'no' | null
+  c_cont_dur: string | null
   c_ref_completed: 'yes' | 'no' | 'dk' | null
   c_bar: string | null
   c_cost: number | null

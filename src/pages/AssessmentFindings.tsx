@@ -78,11 +78,11 @@ export default function AssessmentFindings() {
 
   const rutfScatter = useMemo(() =>
     completed
-      .filter(f => f.c_tot_ver != null && f.c_rdisp != null && f.c_rdisp > 0)
+      .filter(f => f.c_tot_ver != null && f.e_acc_sach != null && f.e_acc_sach > 0)
       .map(f => ({
         name: f.pre_fname,
         admissions: f.c_tot_ver ?? 0,
-        dispensed: f.c_rdisp ?? 0,
+        dispensed: f.e_acc_sach ?? 0,
         unexplained: f.e_unexp ?? 0,
       }))
   , [completed])
@@ -474,7 +474,7 @@ export default function AssessmentFindings() {
                 <p className="text-[10px] text-muted">Non-functional sites</p>
               </div>
               <div className="rounded-lg border border-border/60 p-3 text-center">
-                <p className="text-lg font-bold text-ink">{caregivers.filter(c => c.c_contact === 'no' || c.c_contact === 'untraceable').length}</p>
+                <p className="text-lg font-bold text-ink">{caregivers.filter(c => c.c_contact !== 'yes').length}</p>
                 <p className="text-[10px] text-muted">Unreachable caregivers</p>
               </div>
             </div>

@@ -101,8 +101,7 @@ export default function RutfStock() {
                 <tr className="border-b text-left text-muted">
                   <th className="pb-2 pr-3">Facility</th>
                   <th className="pb-2 pr-3">LGA</th>
-                  <th className="pb-2 pr-3 text-right">Received</th>
-                  <th className="pb-2 pr-3 text-right">Dispensed</th>
+                  <th className="pb-2 pr-3 text-right">Accountable</th>
                   <th className="pb-2 pr-3 text-right">Physical</th>
                   <th className="pb-2 pr-3 text-right">Unexplained</th>
                   <th className="pb-2 pr-3">Match</th>
@@ -114,8 +113,7 @@ export default function RutfStock() {
                   <tr key={f._uuid} className="border-b border-border/50">
                     <td className="py-2 pr-3 font-medium">{f.pre_fname}</td>
                     <td className="py-2 pr-3 text-muted">{getLgaLabel(f.a_lga)}</td>
-                    <td className="py-2 pr-3 text-right">{f.c_rrec ?? '—'}</td>
-                    <td className="py-2 pr-3 text-right">{f.c_rdisp ?? '—'}</td>
+                    <td className="py-2 pr-3 text-right">{f.e_acc_sach ?? '—'}</td>
                     <td className="py-2 pr-3 text-right">{f.e_phys ?? '—'}</td>
                     <td className="py-2 pr-3 text-right font-medium">
                       <span className={(f.e_unexp ?? 0) < 0 ? 'text-danger' : (f.e_unexp ?? 0) > 0 ? 'text-amber-600' : ''}>

@@ -1,4 +1,6 @@
 import type { FacilityRecord } from '@/types'
+import { analyzeStockCard, analyzeFacilityCoverage } from './stockCardAnalytics'
+import { DEFAULT_PARAMS } from '@/config/fieldMappings'
 
 export type FlagSeverity = 'critical' | 'warning' | 'info'
 
@@ -13,6 +15,7 @@ export interface QualityFlag {
   team: string
   indicator: string
   monthLabel: string | null
+  cardNo: number | null
   submissionDate: string
   fieldworkDate: string
   value: number | string | null
@@ -27,7 +30,7 @@ export interface QualityFlag {
 export interface QualityRule {
   id: string
   name: string
-  type: 'consistency' | 'completeness' | 'statistical' | 'integrity'
+  type: 'consistency' | 'completeness' | 'statistical' | 'integrity' | 'stock_card'
   description: string
   indicator: string
   requiredFields: string[]
@@ -37,8 +40,8 @@ export interface QualityRule {
   evaluate: (facility: FacilityRecord) => QualityFlag[]
 }
 
-function flagId(dataMode: string, facilityCode: string, ruleId: string, monthLabel: string | null): string {
-  return `${dataMode}:${facilityCode}:${ruleId}:${monthLabel ?? 'facility'}`
+function flagId(dataMode: string, facilityCode: string, ruleId: string, suffix: string | null): string {
+  return `${dataMode}:${facilityCode}:${ruleId}:${suffix ?? 'facility'}`
 }
 
 const DATA_MODE = typeof window !== 'undefined'
@@ -48,14 +51,15 @@ const DATA_MODE = typeof window !== 'undefined'
 function makeFlag(
   facility: FacilityRecord,
   rule: { id: string; name: string; indicator: string; severity: FlagSeverity; recommendation: string },
-  monthLabel: string | null,
+  suffix: string | null,
   value: number | string | null,
   expected: string,
   deviation: number | null,
   explanation: string,
+  cardNo?: number | null,
 ): QualityFlag {
   return {
-    id: flagId(DATA_MODE, facility.a_fac, rule.id, monthLabel),
+    id: flagId(DATA_MODE, facility.a_fac, rule.id, suffix),
     ruleId: rule.id,
     ruleName: rule.name,
     facilityCode: facility.a_fac,
@@ -64,7 +68,8 @@ function makeFlag(
     lga: facility.a_lga,
     team: facility.a_team,
     indicator: rule.indicator,
-    monthLabel,
+    monthLabel: suffix,
+    cardNo: cardNo ?? null,
     submissionDate: facility._submission_time,
     fieldworkDate: facility.a_date,
     value,
@@ -91,7 +96,7 @@ export const QUALITY_RULES: QualityRule[] = [
     evaluate: (f) => {
       if (f.h_dq !== 'low') return []
       return [makeFlag(f, QUALITY_RULES[0], null, 'low', 'medium or high', null,
-        'The assessment team classified this facility\'s data quality as low. This indicates significant concerns with data integrity, record completeness, or consistency.')]
+        'The assessment team classified this facility\'s data quality as low.')]
     },
   },
   {
@@ -107,7 +112,7 @@ export const QUALITY_RULES: QualityRule[] = [
     evaluate: (f) => {
       if (f.a_photo_taken === 'No') {
         return [makeFlag(f, QUALITY_RULES[1], null, 'No', 'Yes', null,
-          'No facility photograph was captured during this assessment visit. Photos provide important verification evidence.')]
+          'No facility photograph was captured during this assessment visit.')]
       }
       return []
     },
@@ -125,7 +130,7 @@ export const QUALITY_RULES: QualityRule[] = [
     evaluate: (f) => {
       if (f.c_rate == null || f.c_rate <= 1.5) return []
       return [makeFlag(f, QUALITY_RULES[2], null, f.c_rate, '≤ 1.5', f.c_rate - 1,
-        `The register verification ratio of ${(f.c_rate * 100).toFixed(0)}% significantly exceeds 100%. This may indicate underreporting in IMAM/DHIS2, source definition differences, or register data issues.`)]
+        `Verification ratio of ${(f.c_rate * 100).toFixed(0)}% significantly exceeds 100%.`)]
     },
   },
   {
@@ -141,7 +146,7 @@ export const QUALITY_RULES: QualityRule[] = [
     evaluate: (f) => {
       if (f.c_cure == null || f.c_cure < 0.95 || f.c_tot_def !== 0) return []
       return [makeFlag(f, QUALITY_RULES[3], null, `${(f.c_cure * 100).toFixed(0)}%`, '< 95% or non-zero defaults', null,
-        `The facility recorded a cure rate of ${(f.c_cure * 100).toFixed(0)}% with zero defaulters across the assessment period. This pattern warrants review of treatment exit classifications.`)]
+        `Cure rate of ${(f.c_cure * 100).toFixed(0)}% with zero defaulters.`)]
     },
   },
   {
@@ -157,7 +162,7 @@ export const QUALITY_RULES: QualityRule[] = [
     evaluate: (f) => {
       if (f.e_match !== 'no') return []
       return [makeFlag(f, QUALITY_RULES[4], null, 'mismatch', 'match', f.e_unexp,
-        `The physical RUTF stock count does not match the recorded balance.${f.e_unexp != null ? ` Unexplained difference: ${f.e_unexp} sachets.` : ''} This indicates commodity accountability concerns.`)]
+        `Physical RUTF stock count does not match the recorded balance.${f.e_unexp != null ? ` Difference: ${f.e_unexp} sachets.` : ''}`)]
     },
   },
   {
@@ -168,14 +173,14 @@ export const QUALITY_RULES: QualityRule[] = [
     indicator: 'stockout_admissions',
     requiredFields: [],
     severity: 'warning',
-    rationale: 'SAM admissions during stockouts require review of treatment modality and commodity availability',
+    rationale: 'SAM admissions during stockouts require review of treatment modality',
     recommendation: 'Verify treatment approach during stockout period',
     evaluate: (f) => {
       const flags: QualityFlag[] = []
       for (const m of f.monthlyData) {
-        if (m.m_stock === 'no' && m.m_new != null && m.m_new > 0) {
+        if (m.m_stock === 'yes' && m.m_new != null && m.m_new > 0) {
           flags.push(makeFlag(f, QUALITY_RULES[5], m.m_label, m.m_new, '0 (stockout month)', null,
-            `${m.m_new} new admissions were recorded in ${m.m_label} when the facility reported a RUTF stockout. The assessment team should verify commodity availability, treatment modality, and dispensing records for this period.`))
+            `${m.m_new} admissions recorded in ${m.m_label} during a reported RUTF stockout.`))
         }
       }
       return flags
@@ -183,45 +188,24 @@ export const QUALITY_RULES: QualityRule[] = [
   },
   {
     id: 'DQ007',
-    name: 'Admissions without RUTF dispensing',
-    type: 'consistency',
-    description: 'Admissions recorded in a month with zero RUTF dispensed',
-    indicator: 'dispensing_gap',
-    requiredFields: [],
-    severity: 'info',
-    rationale: 'Admissions without RUTF dispensing may indicate alternative treatment, poor records, or referral',
-    recommendation: 'Review treatment records and commodity documentation',
-    evaluate: (f) => {
-      const flags: QualityFlag[] = []
-      for (const m of f.monthlyData) {
-        if (m.m_avail === 'yes' && m.m_new != null && m.m_new > 0 && (m.m_rdisp === 0 || m.m_rdisp == null)) {
-          flags.push(makeFlag(f, QUALITY_RULES[6], m.m_label, m.m_new, 'RUTF dispensed > 0', null,
-            `${m.m_new} admissions recorded in ${m.m_label} with zero or missing RUTF dispensing. This may indicate alternative treatment approaches, missing records, or referral patterns.`))
-        }
-      }
-      return flags
-    },
-  },
-  {
-    id: 'DQ008',
     name: 'Register vs IMAM admissions divergence',
     type: 'consistency',
     description: 'Large divergence between register-counted and IMAM-reported total admissions',
     indicator: 'admin_divergence',
     requiredFields: ['c_tot_ver', 'c_tot_imam'],
     severity: 'warning',
-    rationale: 'Large divergence between register and IMAM data sources may indicate reporting inconsistencies',
+    rationale: 'Large divergence between register and IMAM data may indicate reporting inconsistencies',
     recommendation: 'Compare register entries with IMAM monthly reports for specific months',
     evaluate: (f) => {
       if (f.c_tot_ver == null || f.c_tot_imam == null || f.c_tot_imam === 0) return []
       const ratio = f.c_tot_ver / f.c_tot_imam
       if (ratio >= 0.5 && ratio <= 2.0) return []
-      return [makeFlag(f, QUALITY_RULES[7], null, ratio.toFixed(2), '0.5–2.0', ratio - 1,
-        `Register-counted admissions (${f.c_tot_ver}) and IMAM-reported admissions (${f.c_tot_imam}) show a ${ratio.toFixed(1)}x divergence. This may reflect differences in reporting period, definition, or data quality.`)]
+      return [makeFlag(f, QUALITY_RULES[6], null, ratio.toFixed(2), '0.5–2.0', ratio - 1,
+        `Register (${f.c_tot_ver}) and IMAM (${f.c_tot_imam}) show ${ratio.toFixed(1)}x divergence.`)]
     },
   },
   {
-    id: 'DQ009',
+    id: 'DQ008',
     name: 'Missing GPS coordinates',
     type: 'completeness',
     description: 'No GPS coordinates captured during the facility visit',
@@ -232,8 +216,163 @@ export const QUALITY_RULES: QualityRule[] = [
     recommendation: 'Ensure GPS is captured on subsequent visits',
     evaluate: (f) => {
       if (f.a_lat != null && f.a_lon != null) return []
-      return [makeFlag(f, QUALITY_RULES[8], null, 'missing', 'valid coordinates', null,
-        'No valid GPS coordinates were captured during this facility visit. Location evidence supports visit verification.')]
+      return [makeFlag(f, QUALITY_RULES[7], null, 'missing', 'valid coordinates', null,
+        'No valid GPS coordinates were captured during this facility visit.')]
+    },
+  },
+
+  // Stock-card quality rules
+  {
+    id: 'DQ009',
+    name: 'Missing expected stock cards',
+    type: 'stock_card',
+    description: 'Stock cards expected but not entered',
+    indicator: 'stock_card_missing',
+    requiredFields: ['ec_n'],
+    severity: 'warning',
+    rationale: 'Missing stock cards reduce the reliability of commodity evidence',
+    recommendation: 'Review whether additional stock cards were available but not entered',
+    evaluate: (f) => {
+      if (f.e1 !== 'yes_sighted' || f.ec_n == null) return []
+      if (f.stockCards.length >= f.ec_n) return []
+      return [makeFlag(f, QUALITY_RULES[8], null, f.stockCards.length, `${f.ec_n} expected`, f.ec_n - f.stockCards.length,
+        `${f.stockCards.length} of ${f.ec_n} expected stock cards were entered.`)]
+    },
+  },
+  {
+    id: 'DQ010',
+    name: 'Stock card arithmetic discrepancy',
+    type: 'stock_card',
+    description: 'Expected closing balance does not match recorded closing balance on a stock card',
+    indicator: 'card_reconciliation',
+    requiredFields: [],
+    severity: 'warning',
+    rationale: 'Arithmetic discrepancies on individual stock cards indicate recording errors or unrecorded movements',
+    recommendation: 'Review the stock card entries and check for missing transactions',
+    evaluate: (f) => {
+      const flags: QualityFlag[] = []
+      for (const card of f.stockCards) {
+        const analysis = analyzeStockCard(card, f)
+        if (analysis.reconDiff != null && analysis.reconDiff !== 0) {
+          flags.push(makeFlag(f, QUALITY_RULES[9], `card_${card.ec_no}`,
+            analysis.reconDiff, '0 (balanced)', analysis.reconDiff,
+            `Stock card ${card.ec_no}: expected closing ${analysis.expectedClose}, recorded ${analysis.recordedClose}. Difference: ${analysis.reconDiff} sachets.`,
+            card.ec_no))
+        }
+      }
+      return flags
+    },
+  },
+  {
+    id: 'DQ011',
+    name: 'Invalid stock card period',
+    type: 'stock_card',
+    description: 'Stock card end date precedes start date or period is outside reference window',
+    indicator: 'card_period',
+    requiredFields: [],
+    severity: 'warning',
+    rationale: 'Invalid periods make commodity coverage unreliable',
+    recommendation: 'Verify the stock card dates with the facility records',
+    evaluate: (f) => {
+      const flags: QualityFlag[] = []
+      for (const card of f.stockCards) {
+        const analysis = analyzeStockCard(card, f)
+        if (analysis.coverageStatus === 'invalid_period') {
+          flags.push(makeFlag(f, QUALITY_RULES[10], `card_${card.ec_no}`,
+            `${analysis.fromMonth ?? '?'} to ${analysis.toMonth ?? '?'}`, 'valid period', null,
+            `Stock card ${card.ec_no} has an invalid coverage period.`, card.ec_no))
+        }
+      }
+      return flags
+    },
+  },
+  {
+    id: 'DQ012',
+    name: 'Stock card coverage gaps',
+    type: 'stock_card',
+    description: 'Gaps between stock card periods leave uncovered months in the reference period',
+    indicator: 'coverage_gap',
+    requiredFields: [],
+    severity: 'info',
+    rationale: 'Coverage gaps mean commodity data is incomplete for the full reference period',
+    recommendation: 'Document the gap and note the limitation when interpreting facility-level stock reconciliation',
+    evaluate: (f) => {
+      if (f.e1 !== 'yes_sighted' || f.stockCards.length === 0) return []
+      const coverage = analyzeFacilityCoverage(f)
+      if (coverage.uncoveredMonths.length === 0) return []
+      return [makeFlag(f, QUALITY_RULES[11], null,
+        `${coverage.uncoveredMonths.length} months uncovered`, '0 uncovered months', coverage.uncoveredMonths.length,
+        `${coverage.uncoveredMonths.length} of 24 reference months are not covered by any stock card.`)]
+    },
+  },
+  {
+    id: 'DQ013',
+    name: 'Overlapping stock card periods',
+    type: 'stock_card',
+    description: 'Two or more stock cards cover the same month',
+    indicator: 'card_overlap',
+    requiredFields: [],
+    severity: 'info',
+    rationale: 'Overlapping periods may indicate duplicate recordings or concurrent stock cards',
+    recommendation: 'Review whether overlapping cards represent different physical stock cards or duplicate entries',
+    evaluate: (f) => {
+      if (f.stockCards.length < 2) return []
+      const coverage = analyzeFacilityCoverage(f)
+      if (coverage.overlapMonths.length === 0) return []
+      return [makeFlag(f, QUALITY_RULES[12], null,
+        `${coverage.overlapMonths.length} months overlap`, 'no overlap', coverage.overlapMonths.length,
+        `${coverage.overlapMonths.length} months are covered by more than one stock card.`)]
+    },
+  },
+  {
+    id: 'DQ014',
+    name: 'Opening-to-closing continuity discrepancy',
+    type: 'stock_card',
+    description: 'A card\'s opening balance does not match the previous card\'s closing balance',
+    indicator: 'card_continuity',
+    requiredFields: [],
+    severity: 'info',
+    rationale: 'Continuity breaks suggest unrecorded transactions between stock cards',
+    recommendation: 'Check for transactions not captured between the two stock card periods',
+    evaluate: (f) => {
+      const flags: QualityFlag[] = []
+      const sorted = [...f.stockCards].sort((a, b) => (a.ec_no ?? 0) - (b.ec_no ?? 0))
+      for (let i = 1; i < sorted.length; i++) {
+        const prev = sorted[i - 1]
+        const curr = sorted[i]
+        if (prev.ec_close != null && curr.ec_open != null && prev.ec_close !== curr.ec_open) {
+          const diff = curr.ec_open - prev.ec_close
+          flags.push(makeFlag(f, QUALITY_RULES[13], `card_${curr.ec_no}`,
+            diff, '0 (continuous)', diff,
+            `Card ${curr.ec_no} opens at ${curr.ec_open} but card ${prev.ec_no} closed at ${prev.ec_close}. Difference: ${diff} sachets.`,
+            curr.ec_no))
+        }
+      }
+      return flags
+    },
+  },
+  {
+    id: 'DQ015',
+    name: 'Admissions–RUTF gap outside tolerance',
+    type: 'stock_card',
+    description: 'The gap between verified admissions and RUTF-implied treatment courses exceeds the configured tolerance',
+    indicator: 'admissions_rutf_gap',
+    requiredFields: ['c_tot_ver', 'e_courses'],
+    severity: 'warning',
+    rationale: 'Large discrepancies between admissions and commodity-implied courses require investigation',
+    recommendation: 'Review stock card completeness, stockout periods, and register accuracy',
+    evaluate: (f) => {
+      if (f.c_tot_ver == null || f.e_courses == null) return []
+      const gap = f.c_tot_ver - f.e_courses
+      const denom = Math.max(f.c_tot_ver, f.e_courses)
+      if (denom === 0) return []
+      const relGap = Math.abs(gap) / denom
+      const tol = f.p_tol ?? DEFAULT_PARAMS.matchTolerance
+      if (relGap <= tol) return []
+      return [makeFlag(f, QUALITY_RULES[14], null,
+        `${gap.toFixed(1)} (${(relGap * 100).toFixed(0)}%)`,
+        `within ${(tol * 100).toFixed(0)}%`, gap,
+        `Verified admissions (${f.c_tot_ver}) minus implied courses (${f.e_courses.toFixed(1)}) = ${gap.toFixed(1)}. Relative gap ${(relGap * 100).toFixed(0)}% exceeds ${(tol * 100).toFixed(0)}% tolerance.`)]
     },
   },
 ]
@@ -267,5 +406,6 @@ export function flagSummary(flags: QualityFlag[]) {
     warning: flags.filter(f => f.severity === 'warning').length,
     info: flags.filter(f => f.severity === 'info').length,
     affectedFacilities: facilities.size,
+    stockCardFlags: flags.filter(f => f.ruleId.startsWith('DQ0') && parseInt(f.ruleId.slice(2)) >= 9).length,
   }
 }
