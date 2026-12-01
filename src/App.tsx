@@ -12,6 +12,7 @@ const RutfStock = lazy(() => import('@/pages/RutfStock'))
 const HealthWorkerPerspectives = lazy(() => import('@/pages/HealthWorkerPerspectives'))
 const FacilityExplorer = lazy(() => import('@/pages/FacilityExplorer'))
 const LgaDeepDive = lazy(() => import('@/pages/LgaDeepDive'))
+const CaregiverVerification = lazy(() => import('@/pages/CaregiverVerification'))
 const DataSettings = lazy(() => import('@/pages/DataSettings'))
 
 function PageLoading() {
@@ -40,8 +41,7 @@ export default function App() {
             <Route path="/facility" element={wrap(<FacilityExplorer />)} />
             <Route path="/lga" element={wrap(<LgaDeepDive />)} />
             <Route path="/settings" element={wrap(<DataSettings />)} />
-            {/* Redirect consolidated routes */}
-            <Route path="/caregivers" element={<Navigate to="/fieldwork" replace />} />
+            <Route path="/caregivers" element={wrap(<CaregiverVerification />)} />
             <Route path="/register" element={<Navigate to="/data-quality" replace />} />
             <Route path="/flags" element={<Navigate to="/data-quality" replace />} />
             <Route path="/issues" element={<Navigate to="/data-quality" replace />} />

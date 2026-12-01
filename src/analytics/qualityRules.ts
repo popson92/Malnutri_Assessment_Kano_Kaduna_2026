@@ -1,6 +1,7 @@
 import type { FacilityRecord } from '@/types'
 import { analyzeStockCard, analyzeFacilityCoverage } from './stockCardAnalytics'
 import { DEFAULT_PARAMS } from '@/config/fieldMappings'
+import { parseLatLon, parseGeopoint, getBoundaryCache, validateFacilityGeo } from './geoValidation'
 
 export type FlagSeverity = 'critical' | 'warning' | 'info'
 
@@ -375,6 +376,74 @@ export const QUALITY_RULES: QualityRule[] = [
         `Verified admissions (${f.c_tot_ver}) minus implied courses (${f.e_courses.toFixed(1)}) = ${gap.toFixed(1)}. Relative gap ${(relGap * 100).toFixed(0)}% exceeds ${(tol * 100).toFixed(0)}% tolerance.`)]
     },
   },
+  // Geographic validation rules
+  {
+    id: 'DQ016',
+    name: 'GPS outside expected LGA',
+    type: 'integrity',
+    description: 'Facility GPS coordinates fall outside the expected LGA boundary',
+    indicator: 'geo_verification',
+    requiredFields: ['a_lat', 'a_lon'],
+    severity: 'warning',
+    rationale: 'GPS coordinates outside the assigned LGA may indicate incorrect location capture or facility assignment',
+    recommendation: 'Verify facility location and LGA assignment with the assessment team',
+    evaluate: (f) => {
+      const boundaries = getBoundaryCache()
+      if (!boundaries || boundaries.length === 0) return []
+      const result = validateFacilityGeo(f, boundaries)
+      if (result.status === 'outside_expected_lga_within_state') {
+        return [makeFlag(f, QUALITY_RULES[15], null,
+          `Detected: ${result.detectedLgaLabel ?? 'unknown'}`, `Expected: ${result.expectedLgaLabel}`, null,
+          `Facility GPS falls in ${result.detectedLgaLabel ?? 'unknown LGA'} instead of expected ${result.expectedLgaLabel}.`)]
+      }
+      if (result.status === 'outside_expected_state') {
+        return [makeFlag(f, QUALITY_RULES[15], null,
+          `Detected state: ${result.detectedState ?? 'unknown'}`, `Expected state: ${result.state}`, null,
+          `Facility GPS falls outside the expected state (${result.state}). Detected in ${result.detectedState ?? 'unknown area'}.`)]
+      }
+      return []
+    },
+  },
+  {
+    id: 'DQ017',
+    name: 'GPS near LGA boundary',
+    type: 'integrity',
+    description: 'Facility GPS coordinates are within 1 km of an LGA boundary',
+    indicator: 'geo_boundary',
+    requiredFields: ['a_lat', 'a_lon'],
+    severity: 'info',
+    rationale: 'Near-boundary locations may appear in a neighbouring LGA due to GPS imprecision',
+    recommendation: 'Confirm the correct LGA with the assessment team; note as geographically ambiguous',
+    evaluate: (f) => {
+      const boundaries = getBoundaryCache()
+      if (!boundaries || boundaries.length === 0) return []
+      const result = validateFacilityGeo(f, boundaries)
+      if (result.status !== 'near_boundary') return []
+      return [makeFlag(f, QUALITY_RULES[16], null,
+        'Near boundary', `Within ${result.expectedLgaLabel}`, null,
+        `Facility GPS is within 1 km of an LGA boundary. Geographic classification is uncertain.`)]
+    },
+  },
+  {
+    id: 'DQ018',
+    name: 'Poor GPS accuracy',
+    type: 'completeness',
+    description: 'GPS accuracy exceeds 50 metres, reducing geographic verification reliability',
+    indicator: 'gps_accuracy',
+    requiredFields: ['a_gps'],
+    severity: 'info',
+    rationale: 'Poor GPS accuracy makes point-in-polygon validation unreliable',
+    recommendation: 'Request GPS recapture during follow-up visit if possible',
+    evaluate: (f) => {
+      const gps = f.a_lat != null && f.a_lon != null
+        ? parseLatLon(f.a_lat, f.a_lon)
+        : parseGeopoint(f.a_gps)
+      if (!gps.valid || gps.accuracy == null || gps.accuracy <= 50) return []
+      return [makeFlag(f, QUALITY_RULES[17], null,
+        `${gps.accuracy.toFixed(0)}m`, '≤ 50m', gps.accuracy - 50,
+        `GPS accuracy of ${gps.accuracy.toFixed(0)} metres exceeds the 50m threshold.`)]
+    },
+  },
 ]
 
 export function evaluateAllRules(facilities: FacilityRecord[]): QualityFlag[] {
@@ -406,6 +475,13 @@ export function flagSummary(flags: QualityFlag[]) {
     warning: flags.filter(f => f.severity === 'warning').length,
     info: flags.filter(f => f.severity === 'info').length,
     affectedFacilities: facilities.size,
-    stockCardFlags: flags.filter(f => f.ruleId.startsWith('DQ0') && parseInt(f.ruleId.slice(2)) >= 9).length,
+    stockCardFlags: flags.filter(f => {
+      const n = parseInt(f.ruleId.slice(2))
+      return f.ruleId.startsWith('DQ0') && n >= 9 && n <= 15
+    }).length,
+    geoFlags: flags.filter(f => {
+      const n = parseInt(f.ruleId.slice(2))
+      return f.ruleId.startsWith('DQ0') && n >= 16 && n <= 18
+    }).length,
   }
 }

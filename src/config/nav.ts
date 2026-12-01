@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSearch, TrendingUp, MapPin,
-  ShieldCheck, Package, UserCog,
+  ShieldCheck, Package, UserCog, Users,
   Building2, Layers, Settings,
 } from 'lucide-react'
 
@@ -23,6 +23,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Analysis
   { to: '/data-quality', label: 'Data Quality & Outliers', icon: ShieldCheck, group: 'Analysis' },
   { to: '/rutf', label: 'RUTF & Stockouts', icon: Package, group: 'Analysis' },
+  { to: '/caregivers', label: 'Caregiver Verification', icon: Users, group: 'Analysis' },
   { to: '/health-workers', label: 'Health Worker Perspectives', icon: UserCog, group: 'Analysis' },
 
   // Deep Dive & Action
