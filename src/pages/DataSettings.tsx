@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { PageHeader, SectionCard } from '@/components/ui'
 import { useStore } from '@/store'
 import { SAMPLING_TARGETS, STRATUM_TARGETS } from '@/config/geo'
@@ -6,14 +7,21 @@ import { SAMPLING_WEIGHTS } from '@/data/samplingFrame'
 import { FACILITY_MASTER } from '@/data/facilityMaster'
 import { PRELOAD_RECORD_COUNT } from '@/data/monthlyPreload'
 import { TEAM_ROSTER, getAssignedTeams } from '@/data/teamRoster'
+import { completedFacilities } from '@/analytics/indicators'
 
 export default function DataSettings() {
-  const { syncStatus, refreshData, allFacilities } = useStore()
+  const { syncStatus, refreshData, allFacilities, facilities } = useStore()
   const dataMode = syncStatus.dataMode === 'development' ? 'dev' : syncStatus.dataMode
   const assignedTeams = getAssignedTeams()
   const isAwaiting = syncStatus.error?.includes('Awaiting submissions')
   const observedTeams = [...new Set(allFacilities.map(f => f.a_team).filter(Boolean))]
   const unmatchedTeams = observedTeams.filter(t => !TEAM_ROSTER.some(r => r.code === t))
+
+  const completed = useMemo(() => completedFacilities(facilities), [facilities])
+  const totalStockCards = completed.reduce((s, f) => s + f.stockCards.length, 0)
+  const totalPartners = completed.reduce((s, f) => s + f.partners.length, 0)
+  const withPartners = completed.filter(f => f.partners.length > 0).length
+  const withCards = completed.filter(f => f.e1 === 'yes_sighted').length
 
   return (
     <div>
@@ -57,7 +65,7 @@ export default function DataSettings() {
             {isAwaiting && (
               <div className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
                 <p className="text-amber-800 font-medium">Awaiting Submissions</p>
-                <p className="text-amber-700 mt-1">The v6 KoboToolbox forms are connected but contain no submissions yet. Reference data (sampling frame, teams, administrative preload) are available.</p>
+                <p className="text-amber-700 mt-1">The KoboToolbox forms are connected but contain no submissions yet. Reference data (sampling frame, teams, administrative preload) are available.</p>
               </div>
             )}
           </div>
@@ -205,7 +213,7 @@ export default function DataSettings() {
           </div>
         </SectionCard>
 
-        <SectionCard title="RUTF Parameters">
+        <SectionCard title="RUTF & Reconciliation Parameters">
           <div className="space-y-2 text-xs">
             <div className="flex justify-between py-1 border-b border-border/50">
               <span className="text-muted">Sachets per carton</span>
@@ -218,6 +226,39 @@ export default function DataSettings() {
             <div className="flex justify-between py-1 border-b border-border/50">
               <span className="text-muted">Wastage allowance</span>
               <span className="font-medium">{(DEFAULT_PARAMS.wastageAllowance * 100).toFixed(0)}%</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Match tolerance (gap threshold)</span>
+              <span className="font-medium">{(DEFAULT_PARAMS.matchTolerance * 100).toFixed(0)}%</span>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="Submission Summary">
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Completed Facility Visits</span>
+              <span className="font-medium">{completed.length}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Facilities with Stock Cards</span>
+              <span className="font-medium">{withCards}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Total Stock Cards Extracted</span>
+              <span className="font-medium">{totalStockCards}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Facilities with Partner Support</span>
+              <span className="font-medium">{withPartners}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Total Partner Records</span>
+              <span className="font-medium">{totalPartners}</span>
+            </div>
+            <div className="flex justify-between py-1 border-b border-border/50">
+              <span className="text-muted">Distinct Partners</span>
+              <span className="font-medium">{new Set(completed.flatMap(f => f.partners.map(p => p.pt_code))).size}</span>
             </div>
           </div>
         </SectionCard>

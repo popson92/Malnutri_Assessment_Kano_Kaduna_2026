@@ -1,10 +1,11 @@
-import { useMemo } from 'react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import { useMemo, useState } from 'react'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts'
 import { PageHeader, SectionCard, KpiCard } from '@/components/ui'
 import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
 import { completedFacilities } from '@/analytics/indicators'
-import { Building2, UserCog, AlertTriangle, Package } from 'lucide-react'
+import { partnerHeadlineIndicators, partnerSummaries, getPartnerLabel, getSupportLabel, getFundLabel } from '@/analytics/partnerAnalytics'
+import { Building2, UserCog, AlertTriangle, Handshake } from 'lucide-react'
 
 const FUNCTIONALITY_LABELS: Record<string, string> = {
   fully: 'Fully functional',
@@ -17,10 +18,15 @@ const FUNC_COLORS: Record<string, string> = {
   non: '#DC2626',
 }
 
+type TabKey = 'staff' | 'partners'
+
 export default function HealthWorkerPerspectives() {
   const { facilities } = useStore()
   const funcDrilldown = useChartDrilldown()
+  const [activeTab, setActiveTab] = useState<TabKey>('staff')
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
+  const partnerHL = useMemo(() => partnerHeadlineIndicators(facilities), [facilities])
+  const partners = useMemo(() => partnerSummaries(facilities), [facilities])
 
   const funcDist = useMemo(() => {
     const counts: Record<string, number> = { fully: 0, partially: 0, non: 0 }
@@ -80,6 +86,16 @@ export default function HealthWorkerPerspectives() {
         description="Facility respondent perspectives on service delivery, challenges, and operational constraints"
       />
 
+      <div className="mb-6 flex gap-1 rounded-lg border border-border/60 p-1 bg-white/50 w-fit">
+        <button onClick={() => setActiveTab('staff')}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === 'staff' ? 'bg-primary text-white' : 'text-muted hover:bg-pale'}`}
+        >Staff Perspectives</button>
+        <button onClick={() => setActiveTab('partners')}
+          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === 'partners' ? 'bg-primary text-white' : 'text-muted hover:bg-pale'}`}
+        >Partner Support</button>
+      </div>
+
+      {activeTab === 'staff' && (<>
       <div className="rounded-xl bg-pale-blue border border-blue-200 p-4 mb-6">
         <h3 className="text-xs font-semibold text-primary mb-1">Methodology</h3>
         <p className="text-xs text-muted leading-relaxed">
@@ -229,6 +245,71 @@ export default function HealthWorkerPerspectives() {
           })()}
         </SectionCard>
       </div>
+      </>)}
+
+      {activeTab === 'partners' && (<>
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4 mb-6">
+          <KpiCard title="With Partner Support" value={partnerHL.withPartner} subtitle={`of ${partnerHL.assessed}`} icon={<Handshake size={18} />} />
+          <KpiCard title="Without Partners" value={partnerHL.withoutPartner} />
+          <KpiCard title="Multiple Partners" value={partnerHL.multiPartner} />
+          <KpiCard title="Distinct Organisations" value={partnerHL.distinctOrgs} />
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <SectionCard title="Partner Organisations" subtitle="By number of facilities supported">
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {partners.map(p => (
+                <div key={p.code} className="flex items-center gap-3">
+                  <span className="text-xs flex-1 font-medium">{p.name}</span>
+                  <span className="text-xs text-muted">{p.facilityCount} facilities</span>
+                  <div className="h-2 w-24 rounded-full bg-pale-blue overflow-hidden">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, partnerHL.assessed > 0 ? (p.facilityCount / partnerHL.assessed) * 100 : 0)}%` }} />
+                  </div>
+                </div>
+              ))}
+              {partners.length === 0 && <p className="text-xs text-muted">No partner data available</p>}
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Funding Sufficiency" subtitle="Staff assessment of partner funding adequacy">
+            <div className="space-y-3">
+              {(['yes', 'partly', 'no', 'dk'] as const).map(level => {
+                const count = partnerHL.fundingSufficiency.get(level) ?? 0
+                const colorMap: Record<string, string> = { yes: 'bg-emerald-500', partly: 'bg-amber-500', no: 'bg-red-500', dk: 'bg-gray-400' }
+                return (
+                  <div key={level} className="flex items-center gap-3">
+                    <div className={`h-3 w-3 rounded-full ${colorMap[level]}`} />
+                    <span className="text-xs flex-1">{getFundLabel(level)}</span>
+                    <span className="text-sm font-semibold text-ink">{count}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Support Types" subtitle="Across all partner–facility links" className="lg:col-span-2">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              {(() => {
+                const allSupport = new Map<string, number>()
+                for (const p of partners) {
+                  for (const [st, count] of p.supportTypes) {
+                    allSupport.set(st, (allSupport.get(st) ?? 0) + count)
+                  }
+                }
+                return [...allSupport.entries()]
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([code, count]) => (
+                    <div key={code} className="rounded-lg border border-border/60 p-2.5">
+                      <p className="text-xs font-medium text-ink">{getSupportLabel(code)}</p>
+                      <p className="text-lg font-bold text-primary">{count}</p>
+                      <p className="text-[10px] text-muted">facility–partner links</p>
+                    </div>
+                  ))
+              })()}
+            </div>
+          </SectionCard>
+        </div>
+      </>)}
     </div>
   )
 }
