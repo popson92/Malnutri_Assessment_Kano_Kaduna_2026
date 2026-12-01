@@ -20,11 +20,15 @@ const OUTCOME_LABELS: Record<string, string> = {
 }
 
 const CAT_LABELS: Record<string, string> = {
-  completed: 'Completed/Discharged', active: 'Active',
-  defaulted_referred: 'Defaulted/Referred', substitute: 'Substitute',
+  main: 'Main (Randomly Selected)', substitute: 'Substitute',
 }
-const CAT_COLORS = ['#3678B9', '#438AC9', '#65A5DF', '#93C5FD']
-const CONTACT_COLORS: Record<string, string> = { yes: '#059669', no: '#DC2626', untraceable: '#94A3B8' }
+const CAT_COLORS = ['#3678B9', '#65A5DF']
+const CONTACT_LABELS: Record<string, string> = {
+  yes: 'Contacted', untraceable: 'Untraceable', unavailable: 'Unavailable', refused: 'Refused', other: 'Other',
+}
+const CONTACT_COLORS: Record<string, string> = {
+  yes: '#059669', untraceable: '#94A3B8', unavailable: '#D97706', refused: '#DC2626', other: '#64748B',
+}
 
 export default function FieldworkProgress() {
   const { facilities, caregivers, filters } = useStore()
@@ -98,7 +102,7 @@ export default function FieldworkProgress() {
     const counts: Record<string, number> = {}
     for (const c of caregivers) { counts[c.c_contact] = (counts[c.c_contact] ?? 0) + 1 }
     return Object.entries(counts).map(([key, value]) => ({
-      name: key === 'yes' ? 'Reached' : key === 'no' ? 'Not reached' : 'Untraceable',
+      name: CONTACT_LABELS[key] ?? key,
       value,
       color: CONTACT_COLORS[key] ?? '#64748B',
     }))

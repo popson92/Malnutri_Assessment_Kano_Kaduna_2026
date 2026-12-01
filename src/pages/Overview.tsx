@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Building2, Users, CheckCircle, AlertTriangle, TrendingUp, ClipboardList } from 'lucide-react'
+import { Building2, Users, CheckCircle, AlertTriangle, TrendingUp, Package } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend } from 'recharts'
 import { PageHeader, KpiCard, SectionCard } from '@/components/ui'
 import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown, computeCountDrilldown } from '@/components/charts'
@@ -10,6 +10,7 @@ import {
   caregiverTarget, caregiverAchievement, facilitiesRequiringFollowUp,
   dataQualityFlags, countByOutcome, dailyCompletionTrend, lgaSummaries,
 } from '@/analytics/indicators'
+import { stockCardHeadlineIndicators } from '@/analytics/stockCardAnalytics'
 
 const COLORS = ['#059669', '#D97706', '#DC2626', '#94A3B8', '#2563EB', '#7C3AED', '#EC4899']
 const OUTCOME_COLORS: Record<string, string> = {
@@ -46,6 +47,7 @@ export default function Overview() {
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
   const trend = useMemo(() => dailyCompletionTrend(facilities), [facilities])
   const lgaData = useMemo(() => lgaSummaries(facilities, caregivers), [facilities, caregivers])
+  const scHL = useMemo(() => stockCardHeadlineIndicators(facilities), [facilities])
 
   const outcomeData = Object.entries(outcomes).map(([key, value]) => ({
     name: OUTCOME_LABELS[key] ?? key,
@@ -80,7 +82,7 @@ export default function Overview() {
       />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <KpiCard
           title="Facilities Sampled"
           value={SAMPLING_TARGETS.total.facilities}
@@ -104,6 +106,12 @@ export default function Overview() {
           value={cgCompleted.length}
           subtitle={`${(cgRate * 100).toFixed(1)}% of ${cgTarget} target`}
           icon={<Users size={20} />}
+        />
+        <KpiCard
+          title="Stock Cards"
+          value={scHL.totalCards}
+          subtitle={`${scHL.withCardsSighted} facilities`}
+          icon={<Package size={20} />}
         />
         <KpiCard
           title="Quality Flags"

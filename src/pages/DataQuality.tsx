@@ -175,11 +175,12 @@ export default function DataQuality() {
     <div>
       <PageHeader title="Data Quality & Outliers" description="Rule-based quality flags, monthly trends, and statistical outlier detection across all facility submissions" />
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <KpiCard title="Facilities Assessed" value={completed.length} />
         <KpiCard title="Total Flags" value={summary.total} subtitle={`${summary.affectedFacilities} facilities`} />
         <KpiCard title="Critical" value={summary.critical} color="danger" />
         <KpiCard title="Warnings" value={summary.warning} color="warning" />
+        <KpiCard title="Stock Card Flags" value={summary.stockCardFlags} subtitle="DQ009–DQ015" color={summary.stockCardFlags > 0 ? 'warning' : 'default'} />
         <KpiCard title="Outlier Months" value={outliers.length} subtitle={`${outliers.filter(o => o.severity === 'high').length} high severity`} />
       </div>
 
