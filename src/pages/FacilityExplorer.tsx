@@ -11,6 +11,7 @@ import { computeFacilityCompleteness } from '@/analytics/sectionCompleteness'
 import { DEFAULT_PARAMS, REFERENCE_MONTHS } from '@/config/fieldMappings'
 import { getMasterFacility } from '@/data/facilityMaster'
 import { getPreloadForFacility, getPreloadRecord } from '@/data/monthlyPreload'
+import { analyzeFacilityCoverage, analyzeStockCard } from '@/analytics/stockCardAnalytics'
 import { Settings2, ChevronDown, ChevronUp, Eye, EyeOff, Download } from 'lucide-react'
 import type { FacilityRecord, MonthlyRecord } from '@/types'
 
@@ -40,6 +41,11 @@ interface FacilityRow {
   rutfMatch: string | null
   rutfUnexp: number | null
   impliedCourses: number | null
+  // Stock Cards
+  scCards: number
+  scCovPct: number
+  scReconDiscrep: number
+  scWithinTol: boolean | null
   // Records
   dRev: number | null
   dValid: number | null
@@ -49,13 +55,14 @@ interface FacilityRow {
   completeness: number
 }
 
-type ColGroup = 'id' | 'admission' | 'outcomes' | 'rutf' | 'records' | 'coverage'
+type ColGroup = 'id' | 'admission' | 'outcomes' | 'rutf' | 'stockCards' | 'records' | 'coverage'
 
 const COL_GROUPS: { key: ColGroup; label: string; cols: string[] }[] = [
   { key: 'id', label: 'Identification', cols: ['code', 'name', 'lga', 'team', 'date', 'outcome', 'dq'] },
   { key: 'admission', label: 'Admissions', cols: ['regAdm', 'imamAdm', 'dhis2Adm', 'verRatio'] },
   { key: 'outcomes', label: 'Treatment Outcomes', cols: ['cureRate', 'defRate', 'deathRate'] },
   { key: 'rutf', label: 'RUTF', cols: ['rutfMatch', 'rutfUnexp', 'impliedCourses'] },
+  { key: 'stockCards', label: 'Stock Cards', cols: ['scCards', 'scCovPct', 'scReconDiscrep', 'scWithinTol'] },
   { key: 'records', label: 'Patient Records', cols: ['dRev', 'dValid', 'dInvalid'] },
   { key: 'coverage', label: 'Coverage', cols: ['monthsAvail', 'completeness'] },
 ]
@@ -70,6 +77,7 @@ function computeImpliedCourses(f: FacilityRecord): number | null {
 function buildRow(f: FacilityRecord): FacilityRow {
   const comp = computeFacilityCompleteness(f)
   const exits = f.c_exits
+  const cov = f.a_outcome === 'completed' ? analyzeFacilityCoverage(f) : null
   return {
     uuid: f._uuid,
     code: f.a_fac,
@@ -91,6 +99,10 @@ function buildRow(f: FacilityRecord): FacilityRow {
     rutfMatch: f.e_match,
     rutfUnexp: f.e_unexp,
     impliedCourses: computeImpliedCourses(f),
+    scCards: cov?.cardsSubmitted ?? 0,
+    scCovPct: cov?.coveragePct ?? 0,
+    scReconDiscrep: cov?.reconDiscrepancies ?? 0,
+    scWithinTol: cov?.withinTolerance ?? null,
     dRev: f.d_rev,
     dValid: f.d_valid,
     dInvalid: f.d_invalid,
@@ -290,6 +302,7 @@ export default function FacilityExplorer() {
                       {visibleGroups.has('admission') && <th colSpan={4} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Admissions</th>}
                       {visibleGroups.has('outcomes') && <th colSpan={3} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Treatment</th>}
                       {visibleGroups.has('rutf') && <th colSpan={3} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">RUTF</th>}
+                      {visibleGroups.has('stockCards') && <th colSpan={4} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Stock Cards</th>}
                       {visibleGroups.has('records') && <th colSpan={3} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Records</th>}
                       {visibleGroups.has('coverage') && <th colSpan={2} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Coverage</th>}
                     </tr>
@@ -326,6 +339,14 @@ export default function FacilityExplorer() {
                           <th className="pb-2 pr-2 text-right border-l border-border/50 pl-2">Match</th>
                           <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('rutfUnexp')}>Unexp <SortArrow col="rutfUnexp" /></th>
                           <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('impliedCourses')}>Implied <SortArrow col="impliedCourses" /></th>
+                        </>
+                      )}
+                      {visibleGroups.has('stockCards') && (
+                        <>
+                          <th className="pb-2 pr-2 text-right border-l border-border/50 pl-2 cursor-pointer select-none" onClick={() => toggleSort('scCards')}>Cards <SortArrow col="scCards" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('scCovPct')}>Coverage <SortArrow col="scCovPct" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('scReconDiscrep')}>Discrep <SortArrow col="scReconDiscrep" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('scWithinTol')}>Tolerance <SortArrow col="scWithinTol" /></th>
                         </>
                       )}
                       {visibleGroups.has('records') && (
@@ -389,6 +410,22 @@ export default function FacilityExplorer() {
                             </td>
                             <td className="py-1.5 pr-2 text-right tabular-nums">{num(r.rutfUnexp)}</td>
                             <td className="py-1.5 pr-2 text-right tabular-nums">{num(r.impliedCourses)}</td>
+                          </>
+                        )}
+                        {visibleGroups.has('stockCards') && (
+                          <>
+                            <td className="py-1.5 pr-2 text-right border-l border-border/30 pl-2 tabular-nums">{r.scCards || '—'}</td>
+                            <td className="py-1.5 pr-2 text-right tabular-nums">
+                              <span className={r.scCovPct === 100 ? 'text-success' : r.scCovPct >= 50 ? 'text-amber-600' : r.scCovPct > 0 ? 'text-danger' : ''}>
+                                {r.scCovPct > 0 ? `${r.scCovPct}%` : '—'}
+                              </span>
+                            </td>
+                            <td className="py-1.5 pr-2 text-right tabular-nums">
+                              {r.scReconDiscrep > 0 ? <span className="text-danger font-medium">{r.scReconDiscrep}</span> : r.scCards > 0 ? '0' : '—'}
+                            </td>
+                            <td className="py-1.5 pr-2 text-right">
+                              {r.scWithinTol === true ? <span className="text-success">Yes</span> : r.scWithinTol === false ? <span className="text-danger">No</span> : '—'}
+                            </td>
                           </>
                         )}
                         {visibleGroups.has('records') && (
@@ -554,6 +591,51 @@ function FacilityDetailPanel({
                   ))}
                 </div>
               </div>
+            </>
+          )}
+
+          {f.stockCards.length > 0 && (
+            <>
+              <hr className="border-border" />
+              <p className="text-[10px] font-medium text-muted uppercase">Stock Card Summary</p>
+              {(() => {
+                const cov = analyzeFacilityCoverage(f)
+                const cards = f.stockCards.map(c => analyzeStockCard(c, f))
+                const tolPct = `${(DEFAULT_PARAMS.matchTolerance * 100).toFixed(0)}%`
+                return (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><span className="text-muted">Cards:</span><p className="font-medium">{cov.cardsSubmitted}</p></div>
+                      <div><span className="text-muted">Coverage:</span><p className={`font-medium ${cov.coveragePct === 100 ? 'text-success' : 'text-amber-600'}`}>{cov.coveragePct}%</p></div>
+                      <div><span className="text-muted">Recon Discrep:</span><p className={cov.reconDiscrepancies > 0 ? 'text-danger font-medium' : ''}>{cov.reconDiscrepancies}</p></div>
+                      <div><span className="text-muted">Adm–RUTF:</span><p className={cov.withinTolerance === false ? 'text-danger font-medium' : cov.withinTolerance === true ? 'text-success' : ''}>{cov.withinTolerance === true ? `Within ${tolPct}` : cov.withinTolerance === false ? `Outside ${tolPct}` : '—'}</p></div>
+                    </div>
+                    <div className="space-y-1">
+                      {cards.map(c => {
+                        const reconColors: Record<string, string> = { reconciled: '#059669', arithmetic_discrepancy: '#DC2626', incomplete_record: '#D97706', period_unclear: '#94A3B8' }
+                        return (
+                          <div key={c.cardNo} className="flex items-center gap-1.5" title={`Card ${c.cardNo}: ${c.fromMonth ?? '?'}→${c.toMonth ?? '?'}, Recon diff: ${c.reconDiff ?? '—'}`}>
+                            <span className="w-10 text-[9px] font-medium">Card {c.cardNo}</span>
+                            <div className="flex-1 h-3.5 bg-slate-100 rounded relative">
+                              {c.fromMonth && c.toMonth && (() => {
+                                const startIdx = REFERENCE_MONTHS.indexOf(c.fromMonth < REFERENCE_MONTHS[0] ? REFERENCE_MONTHS[0] : c.fromMonth)
+                                const endIdx = REFERENCE_MONTHS.indexOf(c.toMonth > REFERENCE_MONTHS[REFERENCE_MONTHS.length - 1] ? REFERENCE_MONTHS[REFERENCE_MONTHS.length - 1] : c.toMonth)
+                                if (startIdx < 0 || endIdx < 0) return null
+                                const leftPct = (startIdx / REFERENCE_MONTHS.length) * 100
+                                const widthPct = ((endIdx - startIdx + 1) / REFERENCE_MONTHS.length) * 100
+                                return (
+                                  <div className="absolute top-0 h-full rounded opacity-80" style={{ left: `${leftPct}%`, width: `${widthPct}%`, backgroundColor: reconColors[c.reconStatus] ?? '#94A3B8' }} />
+                                )
+                              })()}
+                            </div>
+                            <span className="text-[8px] w-14 text-right" style={{ color: reconColors[c.reconStatus] ?? '#94A3B8' }}>{c.reconStatus.replace(/_/g, ' ')}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })()}
             </>
           )}
 
