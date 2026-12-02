@@ -14,12 +14,10 @@ interface Props {
 
 export function Sidebar({ dataMode, facilityCount, lastSync, collapsed, onToggleCollapse, onClose }: Props) {
   const modeLabel =
-    dataMode === 'development' ? 'DEV' :
-    dataMode === 'testing' ? 'PILOT' : 'LIVE'
+    dataMode === 'development' ? 'DEV' : 'LIVE'
 
   const modeColor =
-    dataMode === 'production' ? 'bg-success' :
-    dataMode === 'testing' ? 'bg-amber-500' : 'bg-primary'
+    dataMode === 'development' ? 'bg-primary' : 'bg-success'
 
   return (
     <div className="flex h-full flex-col bg-white border-r border-border">

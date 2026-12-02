@@ -16,10 +16,8 @@ export function PageShell() {
     n.to === '/' ? location.pathname === '/' : location.pathname.startsWith(n.to)
   )
 
-  const modeBanner = syncStatus.dataMode !== 'production'
-  const bannerText = syncStatus.dataMode === 'development'
-    ? 'Development Mode — Synthetic data'
-    : 'Assessment Data — KoboToolbox connected'
+  const modeBanner = syncStatus.dataMode === 'development'
+  const bannerText = 'Development Mode — Synthetic data'
 
   return (
     <div className="flex min-h-screen bg-page-bg">
@@ -118,22 +116,8 @@ export function PageShell() {
 
         {/* Data mode / connection status banner */}
         {modeBanner && !syncStatus.error && (
-          <div className={`px-4 py-1 text-center text-[11px] font-medium ${
-            syncStatus.dataMode === 'development'
-              ? 'bg-amber-50 text-amber-700 border-b border-amber-200'
-              : 'bg-blue-50 text-blue-700 border-b border-blue-200'
-          }`}>
-            {syncStatus.connected && syncStatus.dataMode !== 'development' ? (
-              <span className="flex items-center justify-center gap-2">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                KOBO CONNECTED — Assessment Data
-                {syncStatus.facilityCount > 0 && (
-                  <span className="text-blue-500">({syncStatus.facilityCount} facility, {syncStatus.caregiverCount} caregiver submissions)</span>
-                )}
-              </span>
-            ) : (
-              bannerText
-            )}
+          <div className="px-4 py-1 text-center text-[11px] font-medium bg-amber-50 text-amber-700 border-b border-amber-200">
+            {bannerText}
           </div>
         )}
 
