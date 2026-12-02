@@ -1,18 +1,18 @@
 import { useMemo } from 'react'
 import { Building2, Users, CheckCircle, AlertTriangle, TrendingUp, Package } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend } from 'recharts'
+import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend } from 'recharts'
 import { PageHeader, KpiCard, SectionCard } from '@/components/ui'
-import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown, computeCountDrilldown } from '@/components/charts'
+import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeCountDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
-import { SAMPLING_TARGETS, CAREGIVER_TARGET_PER_FACILITY } from '@/config/geo'
+import { SAMPLING_TARGETS, CAREGIVER_TARGET_PER_FACILITY, getLgaLabel } from '@/config/geo'
 import {
   completedFacilities, completionRate, completedCaregiverInterviews,
   caregiverTarget, caregiverAchievement, facilitiesRequiringFollowUp,
-  dataQualityFlags, countByOutcome, dailyCompletionTrend, lgaSummaries,
+  dataQualityFlags, countByOutcome,
 } from '@/analytics/indicators'
 import { stockCardHeadlineIndicators } from '@/analytics/stockCardAnalytics'
+import { scheduleVsActualByDay, stateScheduleProgress, lgaScheduleProgress } from '@/data/fieldSchedule'
 
-const COLORS = ['#059669', '#D97706', '#DC2626', '#94A3B8', '#2563EB', '#7C3AED', '#EC4899']
 const OUTCOME_COLORS: Record<string, string> = {
   completed: '#059669',
   partial: '#D97706',
@@ -32,10 +32,20 @@ const OUTCOME_LABELS: Record<string, string> = {
   other: 'Other',
 }
 
+const STATUS_COLORS = {
+  on_track: '#059669',
+  slightly_behind: '#D97706',
+  behind: '#DC2626',
+}
+const STATUS_LABELS = {
+  on_track: 'On track',
+  slightly_behind: 'Slightly behind',
+  behind: 'Behind',
+}
+
 export default function Overview() {
   const { facilities, caregivers, syncStatus } = useStore()
   const outcomeDrilldown = useChartDrilldown()
-  const lgaDrilldown = useChartDrilldown()
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
   const compRate = useMemo(() => completionRate(facilities), [facilities])
@@ -45,34 +55,16 @@ export default function Overview() {
   const followUp = useMemo(() => facilitiesRequiringFollowUp(facilities), [facilities])
   const dqFlags = useMemo(() => dataQualityFlags(facilities), [facilities])
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
-  const trend = useMemo(() => dailyCompletionTrend(facilities), [facilities])
-  const lgaData = useMemo(() => lgaSummaries(facilities, caregivers), [facilities, caregivers])
   const scHL = useMemo(() => stockCardHeadlineIndicators(facilities), [facilities])
+  const scheduleData = useMemo(() => scheduleVsActualByDay(facilities), [facilities])
+  const stateProgress = useMemo(() => stateScheduleProgress(facilities), [facilities])
+  const lgaProgress = useMemo(() => lgaScheduleProgress(facilities), [facilities])
 
   const outcomeData = Object.entries(outcomes).map(([key, value]) => ({
     name: OUTCOME_LABELS[key] ?? key,
     value,
     color: OUTCOME_COLORS[key] ?? '#64748B',
   }))
-
-  const stateComparison = [
-    {
-      state: 'Kano',
-      target: SAMPLING_TARGETS.kano.facilities,
-      completed: facilities.filter(f => f.a_state === 'kano' && f.a_outcome === 'completed').length,
-      visited: facilities.filter(f => f.a_state === 'kano').length,
-    },
-    {
-      state: 'Kaduna',
-      target: SAMPLING_TARGETS.kaduna.facilities,
-      completed: facilities.filter(f => f.a_state === 'kaduna' && f.a_outcome === 'completed').length,
-      visited: facilities.filter(f => f.a_state === 'kaduna').length,
-    },
-  ]
-
-  const allLgas = lgaData
-    .filter(l => l.completed > 0)
-    .sort((a, b) => b.completed - a.completed)
 
   return (
     <div>
@@ -122,39 +114,72 @@ export default function Overview() {
         />
       </div>
 
-      {/* Charts row */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {/* Daily completion trend */}
-        <SectionCard title="Daily Facility Completions" subtitle="Cumulative and daily completions">
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trend}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={d => d.slice(5)} />
-                <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="cumulative" stroke="#3678B9" strokeWidth={2} dot={false} name="Cumulative" />
-                <Line type="monotone" dataKey="daily" stroke="#65A5DF" strokeWidth={1.5} dot={{ r: 3 }} name="Daily" />
-              </LineChart>
-            </ResponsiveContainer>
+      {/* State Scorecard */}
+      <div className="mt-6">
+        <SectionCard title="State Scorecard" subtitle="Completed / total target · bar tick = expected by now">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b text-left text-muted">
+                  <th className="pb-2 pr-4 w-28">STATE</th>
+                  <th className="pb-2 pr-4">FACILITY ASSESSMENT</th>
+                  <th className="pb-2 pr-4 text-right w-16"></th>
+                  <th className="pb-2 pr-4">CAREGIVER INTERVIEWS</th>
+                  <th className="pb-2 pr-4 text-right w-16"></th>
+                  <th className="pb-2 text-right w-20">STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stateProgress.map(sp => {
+                  const stateLabel = sp.state === 'kaduna' ? 'Kaduna' : 'Kano'
+                  const cgTarget = SAMPLING_TARGETS[sp.state].facilities * CAREGIVER_TARGET_PER_FACILITY
+                  const cgDone = caregivers.filter(c => c.a_state === sp.state && c.c_contact === 'yes' && c.c_consent === 'yes').length
+                  const cgPct = cgTarget > 0 ? Math.round(cgDone / cgTarget * 100) : 0
+                  const duePct = sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : 100
+                  const completedPct = sp.target > 0 ? Math.min(100, Math.round(sp.completed / sp.target * 100)) : 0
+                  return (
+                    <tr key={sp.state} className="border-b border-border/50">
+                      <td className="py-3 pr-4 font-semibold capitalize">{stateLabel}</td>
+                      <td className="py-3 pr-4">
+                        <div className="text-xs font-medium mb-1">{sp.completed} / {sp.target} due</div>
+                        <ProgressBar value={completedPct} tick={duePct} />
+                      </td>
+                      <td className="py-3 pr-4 text-right font-medium">{sp.pct}%</td>
+                      <td className="py-3 pr-4">
+                        <div className="text-xs font-medium mb-1">{cgDone} / {cgTarget} target</div>
+                        <ProgressBar value={Math.min(100, cgPct)} />
+                      </td>
+                      <td className="py-3 pr-4 text-right font-medium">{cgPct}%</td>
+                      <td className="py-3 text-right">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                          <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[sp.status] }} />
+                          {STATUS_LABELS[sp.status]}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         </SectionCard>
+      </div>
 
-        {/* State comparison */}
-        <SectionCard title="State Progress" subtitle="Kano vs Kaduna completion">
+      {/* Charts row */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        {/* Cumulative completion vs plan */}
+        <SectionCard title="Facility Assessment" subtitle="Cumulative facilities vs plan">
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stateComparison} layout="vertical">
+              <LineChart data={scheduleData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                <XAxis type="number" tick={{ fontSize: 10 }} />
-                <YAxis type="category" dataKey="state" tick={{ fontSize: 12 }} width={70} />
+                <XAxis dataKey="dayLabel" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 10 }} domain={[0, SAMPLING_TARGETS.total.facilities]} />
                 <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="target" fill="#DFE7F0" name="Target" radius={[0, 4, 4, 0]} />
-                <Bar dataKey="completed" fill="#059669" name="Completed" radius={[0, 4, 4, 0]} />
-                <Bar dataKey="visited" fill="#65A5DF" name="Visited" radius={[0, 4, 4, 0]} />
-              </BarChart>
+                <Line type="monotone" dataKey="planned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Planned (schedule)" />
+                <Line type="monotone" dataKey="completed" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Completed" />
+              </LineChart>
             </ResponsiveContainer>
           </div>
         </SectionCard>
@@ -199,52 +224,56 @@ export default function Overview() {
             <DrilldownPanel ref={outcomeDrilldown.panelRef} {...outcomeDrilldown.pinned} onClose={outcomeDrilldown.unpin} />
           )}
         </SectionCard>
+      </div>
 
-        {/* All LGAs by completion */}
-        <SectionCard title="LGA Performance" subtitle={`All ${allLgas.length} LGAs with completed visits`}>
-          <div className="overflow-y-auto max-h-[600px]" style={{ height: Math.max(300, allLgas.length * 24) }}>
-            <ResponsiveContainer width="100%" height={Math.max(300, allLgas.length * 24)}>
-              <BarChart data={allLgas} layout="vertical" margin={{ left: 10, right: 20, top: 5, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                <XAxis type="number" tick={{ fontSize: 10 }} />
-                <YAxis type="category" dataKey="lgaLabel" tick={{ fontSize: 9 }} width={110} interval={0} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar
-                  dataKey="completed"
-                  fill="#3678B9"
-                  name="Completed"
-                  radius={[0, 4, 4, 0]}
-                  barSize={16}
-                  className="cursor-pointer"
-                  onClick={(data) => {
-                    const lgaFacs = facilities.filter(f => f.a_lga === data.lga && f.a_outcome === 'completed')
-                    lgaDrilldown.pin({
-                      title: data.lgaLabel,
-                      value: data.completed,
-                      unit: 'completed',
-                      states: [{
-                        label: data.state === 'kano' ? 'Kano' : 'Kaduna',
-                        value: data.completed,
-                        color: data.state === 'kano' ? '#3678B9' : '#438AC9',
-                      }],
-                      lgas: lgaFacs.map(f => ({
-                        label: f.pre_fname,
-                        value: 1,
-                      })),
-                      facilityCount: lgaFacs.length,
-                    })
-                  }}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+      {/* LGA Progress with schedule comparison */}
+      <div className="mt-6">
+        <SectionCard title="LGA Progress vs Schedule" subtitle={`${lgaProgress.filter(l => l.pct >= 100).length} of ${lgaProgress.length} LGAs on track`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b text-left text-muted">
+                  <th className="pb-2 pr-3 w-28">LGA</th>
+                  <th className="pb-2 pr-3">FACILITY ASSESSMENT</th>
+                  <th className="pb-2 pr-3 text-right w-14"></th>
+                  <th className="pb-2 text-right w-20">STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lgaProgress
+                  .sort((a, b) => a.state.localeCompare(b.state) || getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))
+                  .map((lp, idx) => {
+                    const isFirstOfState = idx === 0 || lgaProgress.sort((a, b) => a.state.localeCompare(b.state) || getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))[idx - 1]?.state !== lp.state
+                    const duePct = lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : 100
+                    const completedPct = lp.target > 0 ? Math.min(100, Math.round(lp.completed / lp.target * 100)) : 0
+                    return (
+                      <tr key={lp.lga} className={`border-b border-border/50 ${isFirstOfState ? 'border-t-2 border-t-border' : ''}`}>
+                        <td className="py-2.5 pr-3">
+                          <span className={isFirstOfState ? 'font-semibold' : 'pl-3 text-muted'}>
+                            {getLgaLabel(lp.lga)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <div className="text-xs font-medium mb-1">{lp.completed} / {lp.target} due</div>
+                          <ProgressBar value={completedPct} tick={duePct} />
+                        </td>
+                        <td className="py-2.5 pr-3 text-right font-medium">{lp.pct}%</td>
+                        <td className="py-2.5 text-right">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                            <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[lp.status] }} />
+                            {STATUS_LABELS[lp.status]}
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+              </tbody>
+            </table>
           </div>
-          {lgaDrilldown.pinned && (
-            <DrilldownPanel ref={lgaDrilldown.panelRef} {...lgaDrilldown.pinned} onClose={lgaDrilldown.unpin} />
-          )}
         </SectionCard>
       </div>
 
-      {/* Follow-up and issues */}
+      {/* Follow-up and caregivers */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <SectionCard title="Facilities Requiring Follow-up" subtitle={`${followUp.length} facilities need attention`}>
           <div className="max-h-64 overflow-y-auto">
@@ -310,6 +339,23 @@ export default function Overview() {
         Last sync: {syncStatus.lastSync ? new Date(syncStatus.lastSync).toLocaleString() : 'Never'} ·
         {syncStatus.facilityCount} facility submissions · {syncStatus.caregiverCount} caregiver submissions
       </div>
+    </div>
+  )
+}
+
+function ProgressBar({ value, tick }: { value: number; tick?: number }) {
+  return (
+    <div className="relative h-2.5 rounded-full bg-slate-100 overflow-visible">
+      <div
+        className="h-full rounded-full bg-primary transition-all"
+        style={{ width: `${Math.min(value, 100)}%` }}
+      />
+      {tick != null && (
+        <div
+          className="absolute top-[-2px] h-[14px] w-[2px] bg-ink/60 rounded"
+          style={{ left: `${Math.min(tick, 100)}%` }}
+        />
+      )}
     </div>
   )
 }

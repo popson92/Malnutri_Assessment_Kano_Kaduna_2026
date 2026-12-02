@@ -5,11 +5,12 @@ import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeCountDrilldown 
 import { useStore } from '@/store'
 import { SAMPLING_TARGETS, getLgaLabel, CAREGIVER_TARGET_PER_FACILITY } from '@/config/geo'
 import {
-  completedFacilities, countByOutcome, dailyCompletionTrend, replacementCount,
+  completedFacilities, countByOutcome, replacementCount,
   teamPerformance, completedCaregiverInterviews, caregiverTarget, lgaSummaries,
   type TeamStats,
 } from '@/analytics/indicators'
 import { getTeamsForLga } from '@/data/teamRoster'
+import { scheduleVsActualByDay, lgaScheduleProgress, stateScheduleProgress } from '@/data/fieldSchedule'
 import { ChevronDown, ChevronUp, Users, MapPin, Calendar, AlertTriangle } from 'lucide-react'
 
 type Tab = 'progress' | 'teams' | 'caregivers'
@@ -39,10 +40,12 @@ export default function FieldworkProgress() {
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
-  const trend = useMemo(() => dailyCompletionTrend(facilities), [facilities])
+  const scheduleData = useMemo(() => scheduleVsActualByDay(facilities), [facilities])
   const replacements = useMemo(() => replacementCount(facilities), [facilities])
   const teams = useMemo(() => teamPerformance(facilities, caregivers), [facilities, caregivers])
   const lgaData = useMemo(() => lgaSummaries(facilities, caregivers), [facilities, caregivers])
+  const schedLgaProgress = useMemo(() => lgaScheduleProgress(facilities), [facilities])
+  const schedStateProgress = useMemo(() => stateScheduleProgress(facilities), [facilities])
 
   const target = filters.state ? SAMPLING_TARGETS[filters.state].facilities : SAMPLING_TARGETS.total.facilities
   const remaining = Math.max(0, target - completed.length)
@@ -76,17 +79,6 @@ export default function FieldworkProgress() {
     )
   }
 
-  // LGA progress
-  const lgaProgress = useMemo(() => {
-    return lgaData
-      .filter(l => l.sampled > 0)
-      .map(l => ({
-        ...l,
-        completionRate: l.sampled > 0 ? Math.round(l.completed / l.sampled * 100) : 0,
-        cgRate: l.caregiverTarget > 0 ? Math.round(l.caregiverCompleted / l.caregiverTarget * 100) : 0,
-      }))
-      .sort((a, b) => b.completionRate - a.completionRate)
-  }, [lgaData])
 
   // Caregiver data
   const cgCompleted = useMemo(() => completedCaregiverInterviews(caregivers), [caregivers])
@@ -180,17 +172,17 @@ export default function FieldworkProgress() {
           </div>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <SectionCard title="Cumulative Completion Trend">
+            <SectionCard title="Cumulative Completion vs Plan" subtitle="Facility completions vs schedule">
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={trend}>
+                  <LineChart data={scheduleData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                    <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={d => d.slice(5)} />
-                    <YAxis tick={{ fontSize: 10 }} />
+                    <XAxis dataKey="dayLabel" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 10 }} domain={[0, SAMPLING_TARGETS.total.facilities]} />
                     <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Line type="monotone" dataKey="cumulative" stroke="#3678B9" strokeWidth={2} name="Cumulative" />
-                    <Line type="monotone" dataKey="daily" stroke="#65A5DF" strokeWidth={1.5} dot={{ r: 3 }} name="Daily" />
+                    <Line type="monotone" dataKey="planned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Planned (schedule)" />
+                    <Line type="monotone" dataKey="completed" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Completed" />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -226,47 +218,81 @@ export default function FieldworkProgress() {
             </SectionCard>
           </div>
 
-          {/* LGA Progress Summary */}
+          {/* Progress by state and LGA with schedule comparison */}
           <div className="mt-6">
-            <SectionCard title="LGA Progress" subtitle={`${lgaProgress.filter(l => l.completionRate >= 100).length} of ${lgaProgress.length} LGAs completed`}>
+            <SectionCard
+              title="Progress by State and LGA"
+              subtitle="Status compares completed with what the schedule says should be done by now · ≥100% on track, ≥75% slightly behind"
+            >
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b text-left text-muted">
-                      <th className="pb-2 pr-3">LGA</th>
-                      <th className="pb-2 pr-3">State</th>
-                      <th className="pb-2 pr-3 text-right">Target</th>
-                      <th className="pb-2 pr-3 text-right">Visited</th>
-                      <th className="pb-2 pr-3 text-right">Completed</th>
-                      <th className="pb-2 pr-3 text-right">Completion</th>
-                      <th className="pb-2 pr-3 text-right">CG Target</th>
-                      <th className="pb-2 pr-3 text-right">CG Done</th>
-                      <th className="pb-2 text-right">DQ Flags</th>
+                    <tr className="border-b text-left text-muted uppercase tracking-wider">
+                      <th className="pb-2 pr-4 w-32">State / LGA</th>
+                      <th className="pb-2 pr-4">Facility Assessment</th>
+                      <th className="pb-2 pr-4 text-right w-14"></th>
+                      <th className="pb-2 pr-4">Caregiver Interviews</th>
+                      <th className="pb-2 pr-4 text-right w-14"></th>
+                      <th className="pb-2 text-right w-20">Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {lgaProgress.map(l => (
-                      <tr key={l.lga} className="border-b border-border/50">
-                        <td className="py-1.5 pr-3 font-medium">{getLgaLabel(l.lga)}</td>
-                        <td className="py-1.5 pr-3 capitalize text-muted">{l.state}</td>
-                        <td className="py-1.5 pr-3 text-right">{l.sampled}</td>
-                        <td className="py-1.5 pr-3 text-right">{l.visited}</td>
-                        <td className="py-1.5 pr-3 text-right font-medium">{l.completed}</td>
-                        <td className="py-1.5 pr-3 text-right">
-                          <span className={
-                            l.completionRate >= 100 ? 'text-success font-medium' :
-                            l.completionRate >= 50 ? 'text-amber-600' : 'text-muted'
-                          }>
-                            {l.completionRate}%
-                          </span>
-                        </td>
-                        <td className="py-1.5 pr-3 text-right">{l.caregiverTarget}</td>
-                        <td className="py-1.5 pr-3 text-right">{l.caregiverCompleted}</td>
-                        <td className="py-1.5 text-right">
-                          {l.qualityFlags > 0 ? <span className="text-danger">{l.qualityFlags}</span> : '0'}
-                        </td>
-                      </tr>
-                    ))}
+                    {schedStateProgress.map(sp => {
+                      const stateLabel = sp.state === 'kaduna' ? 'Kaduna' : 'Kano'
+                      const cgTarget = SAMPLING_TARGETS[sp.state].facilities * CAREGIVER_TARGET_PER_FACILITY
+                      const cgDone = caregivers.filter(c => c.a_state === sp.state && c.c_contact === 'yes' && c.c_consent === 'yes').length
+                      const cgPct = cgTarget > 0 ? Math.round(cgDone / cgTarget * 100) : 0
+                      const duePct = sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : 100
+                      const completedPct = sp.target > 0 ? Math.min(100, Math.round(sp.completed / sp.target * 100)) : 0
+                      const stateLgas = schedLgaProgress
+                        .filter(l => l.state === sp.state)
+                        .sort((a, b) => getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))
+                      return (
+                        <>
+                          <tr key={sp.state} className="border-b border-border bg-pale-blue/30">
+                            <td className="py-3 pr-4 font-bold capitalize">{stateLabel}</td>
+                            <td className="py-3 pr-4">
+                              <div className="font-semibold mb-1">{sp.completed} / {sp.dueByNow} due</div>
+                              <ScheduleBar value={completedPct} tick={duePct} />
+                            </td>
+                            <td className="py-3 pr-4 text-right font-semibold">{sp.pct}%</td>
+                            <td className="py-3 pr-4">
+                              <div className="font-semibold mb-1">{cgDone} / {cgTarget} target</div>
+                              <ScheduleBar value={Math.min(100, cgPct)} />
+                            </td>
+                            <td className="py-3 pr-4 text-right font-semibold">{cgPct}%</td>
+                            <td className="py-3 text-right">
+                              <StatusDot status={sp.status} />
+                            </td>
+                          </tr>
+                          {stateLgas.map(lp => {
+                            const lcgTarget = lp.target * CAREGIVER_TARGET_PER_FACILITY
+                            const lcgDone = caregivers.filter(c => c.a_lga === lp.lga && c.c_contact === 'yes' && c.c_consent === 'yes').length
+                            const lcgPct = lcgTarget > 0 ? Math.round(lcgDone / lcgTarget * 100) : 0
+                            const lduePct = lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : 100
+                            const lcompPct = lp.target > 0 ? Math.min(100, Math.round(lp.completed / lp.target * 100)) : 0
+                            return (
+                              <tr key={lp.lga} className="border-b border-border/50">
+                                <td className="py-2.5 pr-4 pl-4 text-muted">{getLgaLabel(lp.lga)}</td>
+                                <td className="py-2.5 pr-4">
+                                  <div className="mb-1">{lp.completed} / {lp.dueByNow} due</div>
+                                  <ScheduleBar value={lcompPct} tick={lduePct} />
+                                </td>
+                                <td className="py-2.5 pr-4 text-right font-medium">{lp.pct}%</td>
+                                <td className="py-2.5 pr-4">
+                                  <div className="mb-1">{lcgDone} / {lcgTarget} target</div>
+                                  <ScheduleBar value={Math.min(100, lcgPct)} />
+                                </td>
+                                <td className="py-2.5 pr-4 text-right font-medium">{lcgPct}%</td>
+                                <td className="py-2.5 text-right">
+                                  <StatusDot status={lp.status} />
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -582,5 +608,42 @@ function TeamProfilePanel({ team, facilities: allFacs }: { team: TeamStats; faci
         </tbody>
       </table>
     </div>
+  )
+}
+
+const SCHED_STATUS_COLORS = {
+  on_track: '#059669',
+  slightly_behind: '#D97706',
+  behind: '#DC2626',
+}
+const SCHED_STATUS_LABELS = {
+  on_track: 'On track',
+  slightly_behind: 'Slightly behind',
+  behind: 'Behind',
+}
+
+function ScheduleBar({ value, tick }: { value: number; tick?: number }) {
+  return (
+    <div className="relative h-2.5 rounded-full bg-slate-100 overflow-visible" style={{ minWidth: 120 }}>
+      <div
+        className="h-full rounded-full bg-primary transition-all"
+        style={{ width: `${Math.min(value, 100)}%` }}
+      />
+      {tick != null && (
+        <div
+          className="absolute top-[-2px] h-[14px] w-[2px] bg-ink/60 rounded"
+          style={{ left: `${Math.min(tick, 100)}%` }}
+        />
+      )}
+    </div>
+  )
+}
+
+function StatusDot({ status }: { status: 'on_track' | 'slightly_behind' | 'behind' }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap">
+      <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: SCHED_STATUS_COLORS[status] }} />
+      {SCHED_STATUS_LABELS[status]}
+    </span>
   )
 }
