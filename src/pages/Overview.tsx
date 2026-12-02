@@ -11,7 +11,7 @@ import {
   dataQualityFlags, countByOutcome,
 } from '@/analytics/indicators'
 import { stockCardHeadlineIndicators } from '@/analytics/stockCardAnalytics'
-import { scheduleVsActualByDay, stateScheduleProgress, lgaScheduleProgress } from '@/data/fieldSchedule'
+import { scheduleChartData, stateScheduleProgress, lgaScheduleProgress } from '@/data/fieldSchedule'
 
 const OUTCOME_COLORS: Record<string, string> = {
   completed: '#059669',
@@ -56,7 +56,7 @@ export default function Overview() {
   const dqFlags = useMemo(() => dataQualityFlags(facilities), [facilities])
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
   const scHL = useMemo(() => stockCardHeadlineIndicators(facilities), [facilities])
-  const scheduleData = useMemo(() => scheduleVsActualByDay(facilities), [facilities])
+  const scheduleData = useMemo(() => scheduleChartData(facilities), [facilities])
   const stateProgress = useMemo(() => stateScheduleProgress(facilities), [facilities])
   const lgaProgress = useMemo(() => lgaScheduleProgress(facilities), [facilities])
 
@@ -133,21 +133,25 @@ export default function Overview() {
                 {stateProgress.map(sp => {
                   const stateLabel = sp.state === 'kaduna' ? 'Kaduna' : 'Kano'
                   const cgDone = caregivers.filter(c => c.a_state === sp.state && c.c_contact === 'yes' && c.c_consent === 'yes').length
-                  const cgPct = sp.cgDueByNow > 0 ? Math.round(cgDone / sp.cgDueByNow * 100) : 0
-                  const duePct = sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : 100
+                  const denom = sp.hasSchedule ? sp.dueByNow : sp.target
+                  const cgDenom = sp.hasSchedule ? sp.cgDueByNow : sp.cgTarget
+                  const facPct = denom > 0 ? Math.round(sp.completed / denom * 100) : 0
+                  const cgPct = cgDenom > 0 ? Math.round(cgDone / cgDenom * 100) : 0
                   const completedPct = sp.target > 0 ? Math.min(100, Math.round(sp.completed / sp.target * 100)) : 0
-                  const cgDuePct = sp.cgTarget > 0 ? Math.min(100, Math.round(sp.cgDueByNow / sp.cgTarget * 100)) : 100
+                  const duePct = sp.hasSchedule && sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : undefined
                   const cgCompPct = sp.cgTarget > 0 ? Math.min(100, Math.round(cgDone / sp.cgTarget * 100)) : 0
+                  const cgDuePct = sp.hasSchedule && sp.cgTarget > 0 ? Math.min(100, Math.round(sp.cgDueByNow / sp.cgTarget * 100)) : undefined
+                  const denomLabel = sp.hasSchedule ? 'due' : 'target'
                   return (
                     <tr key={sp.state} className="border-b border-border/50">
                       <td className="py-3 pr-4 font-semibold capitalize">{stateLabel}</td>
                       <td className="py-3 pr-4">
-                        <div className="text-xs font-medium mb-1">{sp.completed} / {sp.dueByNow} due</div>
+                        <div className="text-xs font-medium mb-1">{sp.completed} / {denom} {denomLabel}</div>
                         <ProgressBar value={completedPct} tick={duePct} />
                       </td>
-                      <td className="py-3 pr-4 text-right font-medium">{sp.pct}%</td>
+                      <td className="py-3 pr-4 text-right font-medium">{facPct}%</td>
                       <td className="py-3 pr-4">
-                        <div className="text-xs font-medium mb-1">{cgDone} / {sp.cgDueByNow} due</div>
+                        <div className="text-xs font-medium mb-1">{cgDone} / {cgDenom} {denomLabel}</div>
                         <ProgressBar value={cgCompPct} tick={cgDuePct} />
                       </td>
                       <td className="py-3 pr-4 text-right font-medium">{cgPct}%</td>
@@ -169,17 +173,19 @@ export default function Overview() {
       {/* Charts row */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {/* Cumulative completion vs plan */}
-        <SectionCard title="Facility Assessment" subtitle="Cumulative facilities vs plan">
+        <SectionCard title="Facility Assessment" subtitle="Cumulative by state · Kaduna has schedule, Kano shows target">
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={scheduleData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                 <XAxis dataKey="dayLabel" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 10 }} domain={[0, SAMPLING_TARGETS.total.facilities]} />
+                <YAxis tick={{ fontSize: 10 }} />
                 <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="planned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Planned (schedule)" />
-                <Line type="monotone" dataKey="completed" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Completed" />
+                <Line type="monotone" dataKey="kadunaPlanned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kaduna Planned" />
+                <Line type="monotone" dataKey="kadunaCompleted" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Kaduna Completed" />
+                <Line type="monotone" dataKey="kanoTarget" stroke="#CBD5E1" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kano Target" />
+                <Line type="monotone" dataKey="kanoCompleted" stroke="#65A5DF" strokeWidth={2.5} dot={{ r: 4, fill: '#65A5DF' }} name="Kano Completed" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -244,9 +250,12 @@ export default function Overview() {
                 {lgaProgress
                   .sort((a, b) => a.state.localeCompare(b.state) || getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))
                   .map((lp, idx) => {
-                    const isFirstOfState = idx === 0 || lgaProgress.sort((a, b) => a.state.localeCompare(b.state) || getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))[idx - 1]?.state !== lp.state
-                    const duePct = lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : 100
+                    const sorted = lgaProgress.sort((a, b) => a.state.localeCompare(b.state) || getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))
+                    const isFirstOfState = idx === 0 || sorted[idx - 1]?.state !== lp.state
+                    const denom = lp.hasSchedule ? lp.dueByNow : lp.target
                     const completedPct = lp.target > 0 ? Math.min(100, Math.round(lp.completed / lp.target * 100)) : 0
+                    const duePct = lp.hasSchedule && lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : undefined
+                    const pct = denom > 0 ? Math.round(lp.completed / denom * 100) : 0
                     return (
                       <tr key={lp.lga} className={`border-b border-border/50 ${isFirstOfState ? 'border-t-2 border-t-border' : ''}`}>
                         <td className="py-2.5 pr-3">
@@ -255,10 +264,10 @@ export default function Overview() {
                           </span>
                         </td>
                         <td className="py-2.5 pr-3">
-                          <div className="text-xs font-medium mb-1">{lp.completed} / {lp.target} due</div>
+                          <div className="text-xs font-medium mb-1">{lp.completed} / {denom} {lp.hasSchedule ? 'due' : 'target'}</div>
                           <ProgressBar value={completedPct} tick={duePct} />
                         </td>
-                        <td className="py-2.5 pr-3 text-right font-medium">{lp.pct}%</td>
+                        <td className="py-2.5 pr-3 text-right font-medium">{pct}%</td>
                         <td className="py-2.5 text-right">
                           <span className="inline-flex items-center gap-1.5 text-xs font-medium">
                             <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_COLORS[lp.status] }} />

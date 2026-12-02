@@ -10,7 +10,7 @@ import {
   type TeamStats,
 } from '@/analytics/indicators'
 import { getTeamsForLga } from '@/data/teamRoster'
-import { scheduleVsActualByDay, lgaScheduleProgress, stateScheduleProgress } from '@/data/fieldSchedule'
+import { scheduleChartData, lgaScheduleProgress, stateScheduleProgress } from '@/data/fieldSchedule'
 import { ChevronDown, ChevronUp, Users, MapPin, Calendar, AlertTriangle } from 'lucide-react'
 
 type Tab = 'progress' | 'teams' | 'caregivers'
@@ -40,7 +40,7 @@ export default function FieldworkProgress() {
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
-  const scheduleData = useMemo(() => scheduleVsActualByDay(facilities), [facilities])
+  const scheduleData = useMemo(() => scheduleChartData(facilities), [facilities])
   const replacements = useMemo(() => replacementCount(facilities), [facilities])
   const teams = useMemo(() => teamPerformance(facilities, caregivers), [facilities, caregivers])
   const schedLgaProgress = useMemo(() => lgaScheduleProgress(facilities), [facilities])
@@ -171,17 +171,19 @@ export default function FieldworkProgress() {
           </div>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <SectionCard title="Cumulative Completion vs Plan" subtitle="Facility completions vs schedule">
+            <SectionCard title="Cumulative Completion vs Plan" subtitle="Kaduna has schedule · Kano shows flat target">
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={scheduleData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
                     <XAxis dataKey="dayLabel" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 10 }} domain={[0, SAMPLING_TARGETS.total.facilities]} />
+                    <YAxis tick={{ fontSize: 10 }} />
                     <Tooltip content={<ChartTooltip />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Line type="monotone" dataKey="planned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Planned (schedule)" />
-                    <Line type="monotone" dataKey="completed" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Completed" />
+                    <Line type="monotone" dataKey="kadunaPlanned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kaduna Planned" />
+                    <Line type="monotone" dataKey="kadunaCompleted" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Kaduna Completed" />
+                    <Line type="monotone" dataKey="kanoTarget" stroke="#CBD5E1" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kano Target" />
+                    <Line type="monotone" dataKey="kanoCompleted" stroke="#65A5DF" strokeWidth={2.5} dot={{ r: 4, fill: '#65A5DF' }} name="Kano Completed" />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -239,11 +241,15 @@ export default function FieldworkProgress() {
                     {schedStateProgress.map(sp => {
                       const stateLabel = sp.state === 'kaduna' ? 'Kaduna' : 'Kano'
                       const cgDone = caregivers.filter(c => c.a_state === sp.state && c.c_contact === 'yes' && c.c_consent === 'yes').length
-                      const cgPct = sp.cgDueByNow > 0 ? Math.round(cgDone / sp.cgDueByNow * 100) : 0
-                      const duePct = sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : 100
+                      const facDenom = sp.hasSchedule ? sp.dueByNow : sp.target
+                      const cgDenom = sp.hasSchedule ? sp.cgDueByNow : sp.cgTarget
+                      const facPct = facDenom > 0 ? Math.round(sp.completed / facDenom * 100) : 0
+                      const cgPct = cgDenom > 0 ? Math.round(cgDone / cgDenom * 100) : 0
                       const completedPct = sp.target > 0 ? Math.min(100, Math.round(sp.completed / sp.target * 100)) : 0
-                      const cgDuePct = sp.cgTarget > 0 ? Math.min(100, Math.round(sp.cgDueByNow / sp.cgTarget * 100)) : 100
+                      const dueTick = sp.hasSchedule && sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : undefined
                       const cgCompPct = sp.cgTarget > 0 ? Math.min(100, Math.round(cgDone / sp.cgTarget * 100)) : 0
+                      const cgDueTick = sp.hasSchedule && sp.cgTarget > 0 ? Math.min(100, Math.round(sp.cgDueByNow / sp.cgTarget * 100)) : undefined
+                      const denomLabel = sp.hasSchedule ? 'due' : 'target'
                       const stateLgas = schedLgaProgress
                         .filter(l => l.state === sp.state)
                         .sort((a, b) => getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))
@@ -252,13 +258,13 @@ export default function FieldworkProgress() {
                           <tr key={sp.state} className="border-b border-border bg-pale-blue/30">
                             <td className="py-3 pr-4 font-bold capitalize">{stateLabel}</td>
                             <td className="py-3 pr-4">
-                              <div className="font-semibold mb-1">{sp.completed} / {sp.dueByNow} due</div>
-                              <ScheduleBar value={completedPct} tick={duePct} />
+                              <div className="font-semibold mb-1">{sp.completed} / {facDenom} {denomLabel}</div>
+                              <ScheduleBar value={completedPct} tick={dueTick} />
                             </td>
-                            <td className="py-3 pr-4 text-right font-semibold">{sp.pct}%</td>
+                            <td className="py-3 pr-4 text-right font-semibold">{facPct}%</td>
                             <td className="py-3 pr-4">
-                              <div className="font-semibold mb-1">{cgDone} / {sp.cgDueByNow} due</div>
-                              <ScheduleBar value={cgCompPct} tick={cgDuePct} />
+                              <div className="font-semibold mb-1">{cgDone} / {cgDenom} {denomLabel}</div>
+                              <ScheduleBar value={cgCompPct} tick={cgDueTick} />
                             </td>
                             <td className="py-3 pr-4 text-right font-semibold">{cgPct}%</td>
                             <td className="py-3 text-right">
@@ -267,22 +273,26 @@ export default function FieldworkProgress() {
                           </tr>
                           {stateLgas.map(lp => {
                             const lcgDone = caregivers.filter(c => c.a_lga === lp.lga && c.c_contact === 'yes' && c.c_consent === 'yes').length
-                            const lcgPct = lp.cgDueByNow > 0 ? Math.round(lcgDone / lp.cgDueByNow * 100) : 0
-                            const lduePct = lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : 100
+                            const lfacDenom = lp.hasSchedule ? lp.dueByNow : lp.target
+                            const lcgDenom = lp.hasSchedule ? lp.cgDueByNow : lp.cgTarget
+                            const lfacPct = lfacDenom > 0 ? Math.round(lp.completed / lfacDenom * 100) : 0
+                            const lcgPct = lcgDenom > 0 ? Math.round(lcgDone / lcgDenom * 100) : 0
                             const lcompPct = lp.target > 0 ? Math.min(100, Math.round(lp.completed / lp.target * 100)) : 0
-                            const lcgDuePct = lp.cgTarget > 0 ? Math.min(100, Math.round(lp.cgDueByNow / lp.cgTarget * 100)) : 100
+                            const ldueTick = lp.hasSchedule && lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : undefined
                             const lcgCompPct = lp.cgTarget > 0 ? Math.min(100, Math.round(lcgDone / lp.cgTarget * 100)) : 0
+                            const lcgDueTick = lp.hasSchedule && lp.cgTarget > 0 ? Math.min(100, Math.round(lp.cgDueByNow / lp.cgTarget * 100)) : undefined
+                            const lDenomLabel = lp.hasSchedule ? 'due' : 'target'
                             return (
                               <tr key={lp.lga} className="border-b border-border/50">
                                 <td className="py-2.5 pr-4 pl-4 text-muted">{getLgaLabel(lp.lga)}</td>
                                 <td className="py-2.5 pr-4">
-                                  <div className="mb-1">{lp.completed} / {lp.dueByNow} due</div>
-                                  <ScheduleBar value={lcompPct} tick={lduePct} />
+                                  <div className="mb-1">{lp.completed} / {lfacDenom} {lDenomLabel}</div>
+                                  <ScheduleBar value={lcompPct} tick={ldueTick} />
                                 </td>
-                                <td className="py-2.5 pr-4 text-right font-medium">{lp.pct}%</td>
+                                <td className="py-2.5 pr-4 text-right font-medium">{lfacPct}%</td>
                                 <td className="py-2.5 pr-4">
-                                  <div className="mb-1">{lcgDone} / {lp.cgDueByNow} due</div>
-                                  <ScheduleBar value={lcgCompPct} tick={lcgDuePct} />
+                                  <div className="mb-1">{lcgDone} / {lcgDenom} {lDenomLabel}</div>
+                                  <ScheduleBar value={lcgCompPct} tick={lcgDueTick} />
                                 </td>
                                 <td className="py-2.5 pr-4 text-right font-medium">{lcgPct}%</td>
                                 <td className="py-2.5 text-right">

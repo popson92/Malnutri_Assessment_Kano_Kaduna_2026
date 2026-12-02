@@ -101,87 +101,35 @@ function buildKadunaLgaPlans(): LgaDayPlan[] {
   return plans
 }
 
-function buildKanoLgaPlans(): LgaDayPlan[] {
-  const plans: LgaDayPlan[] = []
-  for (const alloc of LGA_ALLOCATIONS.filter(a => a.state === 'kano')) {
-    const target = alloc.totalSelected
-    const perDay = Math.floor(target / 3)
-    const remainder = target - perDay * 3
-    const dayPlanned = [
-      perDay + (remainder > 0 ? 1 : 0),
-      perDay + (remainder > 1 ? 1 : 0),
-      perDay,
-      0,
-      0,
-    ]
-    const dayCumulative: number[] = []
-    let cum = 0
-    for (const d of dayPlanned) { cum += d; dayCumulative.push(cum) }
-    plans.push({ lga: alloc.koboCode, state: 'kano', target, dayPlanned, dayCumulative })
-  }
-  return plans
-}
+export const LGA_DAY_PLANS: LgaDayPlan[] = buildKadunaLgaPlans()
 
-export const LGA_DAY_PLANS: LgaDayPlan[] = [
-  ...buildKadunaLgaPlans(),
-  ...buildKanoLgaPlans(),
-]
-
-export interface StateDayPlan {
-  state: State
-  target: number
-  dayPlanned: number[]
-  dayCumulative: number[]
-}
-
-export function stateDayPlans(): StateDayPlan[] {
-  const result: StateDayPlan[] = []
-  for (const state of ['kaduna', 'kano'] as State[]) {
-    const lgaPlans = LGA_DAY_PLANS.filter(p => p.state === state)
-    const target = state === 'kaduna' ? SAMPLING_TARGETS.kaduna.facilities : SAMPLING_TARGETS.kano.facilities
-    const dayPlanned = [0, 0, 0, 0, 0]
-    for (const p of lgaPlans) {
-      for (let d = 0; d < 5; d++) dayPlanned[d] += p.dayPlanned[d]
-    }
-    const dayCumulative: number[] = []
-    let cum = 0
-    for (const d of dayPlanned) { cum += d; dayCumulative.push(cum) }
-    result.push({ state, target, dayPlanned, dayCumulative })
-  }
-  return result
-}
-
-export interface ScheduleVsActual {
+export interface ScheduleChartPoint {
   day: string
   dayLabel: string
-  planned: number
-  completed: number
+  kadunaPlanned: number
+  kadunaCompleted: number
+  kanoTarget: number
+  kanoCompleted: number
 }
 
-export function scheduleVsActualByDay(
+export function scheduleChartData(
   facilities: { a_date: string; a_outcome: string; a_state?: string }[],
-  state?: State,
-): ScheduleVsActual[] {
-  const plans = state
-    ? LGA_DAY_PLANS.filter(p => p.state === state)
-    : LGA_DAY_PLANS
-
-  const completed = facilities.filter(f => {
-    if (f.a_outcome !== 'completed') return false
-    if (state && f.a_state !== state) return false
-    return true
-  })
+): ScheduleChartPoint[] {
+  const kadComp = facilities.filter(f => f.a_outcome === 'completed' && f.a_state === 'kaduna')
+  const kanComp = facilities.filter(f => f.a_outcome === 'completed' && f.a_state === 'kano')
+  const kanoTarget = SAMPLING_TARGETS.kano.facilities
 
   let cumPlanned = 0
   return COLLECTION_DAY_DATES.map((date, i) => {
-    const dayPlanned = plans.reduce((s, p) => s + (p.dayPlanned[i] ?? 0), 0)
+    const dayPlanned = LGA_DAY_PLANS.reduce((s, p) => s + (p.dayPlanned[i] ?? 0), 0)
     cumPlanned += dayPlanned
-    const cumCompleted = completed.filter(f => f.a_date <= date).length
     return {
       day: date,
       dayLabel: `D${i + 1}`,
-      planned: cumPlanned,
-      completed: cumCompleted,
+      kadunaPlanned: cumPlanned,
+      kadunaCompleted: kadComp.filter(f => f.a_date <= date).length,
+      kanoTarget,
+      kanoCompleted: kanComp.filter(f => f.a_date <= date).length,
     }
   })
 }
@@ -195,6 +143,7 @@ export interface LgaScheduleProgress {
   pct: number
   cgTarget: number
   cgDueByNow: number
+  hasSchedule: boolean
   status: 'on_track' | 'slightly_behind' | 'behind'
 }
 
@@ -209,24 +158,37 @@ export function lgaScheduleProgress(
     completedByLga.set(f.a_lga, (completedByLga.get(f.a_lga) ?? 0) + 1)
   }
 
-  return LGA_DAY_PLANS.map(plan => {
+  const kadunaProgress = LGA_DAY_PLANS.map(plan => {
     const completed = completedByLga.get(plan.lga) ?? 0
     const dueByNow = plan.dayCumulative[dayIdx] ?? plan.target
     const cgTarget = plan.target * CAREGIVER_PER_FACILITY
     const cgDueByNow = dueByNow * CAREGIVER_PER_FACILITY
     const pct = dueByNow > 0 ? Math.round(completed / dueByNow * 100) : (completed > 0 ? 100 : 0)
     const status: LgaScheduleProgress['status'] =
-      pct >= 100 ? 'on_track' :
-      pct >= 75 ? 'slightly_behind' : 'behind'
-    return { lga: plan.lga, state: plan.state, target: plan.target, dueByNow, completed, pct, cgTarget, cgDueByNow, status }
+      pct >= 100 ? 'on_track' : pct >= 75 ? 'slightly_behind' : 'behind'
+    return { lga: plan.lga, state: plan.state, target: plan.target, dueByNow, completed, pct, cgTarget, cgDueByNow, hasSchedule: true, status }
   })
+
+  const kanoProgress = LGA_ALLOCATIONS
+    .filter(a => a.state === 'kano')
+    .map(alloc => {
+      const completed = completedByLga.get(alloc.koboCode) ?? 0
+      const target = alloc.totalSelected
+      const cgTarget = target * CAREGIVER_PER_FACILITY
+      const pct = target > 0 ? Math.round(completed / target * 100) : (completed > 0 ? 100 : 0)
+      const status: LgaScheduleProgress['status'] =
+        pct >= 100 ? 'on_track' : pct >= 75 ? 'slightly_behind' : 'behind'
+      return { lga: alloc.koboCode, state: 'kano' as State, target, dueByNow: target, completed, pct, cgTarget, cgDueByNow: cgTarget, hasSchedule: false, status }
+    })
+
+  return [...kadunaProgress, ...kanoProgress]
 }
 
 export function stateScheduleProgress(
   facilities: { a_lga: string; a_outcome: string; a_state?: string }[],
-): LgaScheduleProgress[] {
+): (LgaScheduleProgress & { hasSchedule: boolean })[] {
   const lgaProgress = lgaScheduleProgress(facilities)
-  const result: LgaScheduleProgress[] = []
+  const result: (LgaScheduleProgress & { hasSchedule: boolean })[] = []
 
   for (const state of ['kaduna', 'kano'] as State[]) {
     const stateLgas = lgaProgress.filter(p => p.state === state)
@@ -235,11 +197,11 @@ export function stateScheduleProgress(
     const completed = stateLgas.reduce((s, p) => s + p.completed, 0)
     const cgTarget = stateLgas.reduce((s, p) => s + p.cgTarget, 0)
     const cgDueByNow = stateLgas.reduce((s, p) => s + p.cgDueByNow, 0)
+    const hasSchedule = stateLgas.some(p => p.hasSchedule)
     const pct = dueByNow > 0 ? Math.round(completed / dueByNow * 100) : (completed > 0 ? 100 : 0)
     const status: LgaScheduleProgress['status'] =
-      pct >= 100 ? 'on_track' :
-      pct >= 75 ? 'slightly_behind' : 'behind'
-    result.push({ lga: state, state, target, dueByNow, completed, pct, cgTarget, cgDueByNow, status })
+      pct >= 100 ? 'on_track' : pct >= 75 ? 'slightly_behind' : 'behind'
+    result.push({ lga: state, state, target, dueByNow, completed, pct, cgTarget, cgDueByNow, hasSchedule, status })
   }
   return result
 }
