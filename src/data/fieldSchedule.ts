@@ -58,16 +58,19 @@ const KADUNA_SCHEDULE: TeamDayPlan[] = [
 export const COLLECTION_DAYS = 5
 
 export const COLLECTION_DAY_DATES: string[] = [
-  '2026-11-28',
-  '2026-11-29',
-  '2026-11-30',
-  '2026-12-01',
   '2026-12-02',
+  '2026-12-04',
+  '2026-12-05',
+  '2026-12-07',
+  '2026-12-08',
 ]
 
-function mapDateToCollectionDay(date: string): number | null {
-  const idx = COLLECTION_DAY_DATES.indexOf(date)
-  return idx >= 0 ? idx + 1 : null
+export const CAREGIVER_PER_FACILITY = 3
+
+export function getCurrentDayIndex(): number {
+  const today = new Date().toISOString().slice(0, 10)
+  const idx = COLLECTION_DAY_DATES.findIndex(d => d >= today)
+  return idx >= 0 ? idx : COLLECTION_DAY_DATES.length - 1
 }
 
 export interface LgaDayPlan {
@@ -192,15 +195,15 @@ export interface LgaScheduleProgress {
   dueByNow: number
   completed: number
   pct: number
+  cgTarget: number
+  cgDueByNow: number
   status: 'on_track' | 'slightly_behind' | 'behind'
 }
 
 export function lgaScheduleProgress(
   facilities: { a_lga: string; a_outcome: string; a_state?: string }[],
 ): LgaScheduleProgress[] {
-  const today = new Date().toISOString().slice(0, 10)
-  let currentDayIdx = COLLECTION_DAY_DATES.findIndex(d => d >= today)
-  if (currentDayIdx < 0) currentDayIdx = COLLECTION_DAY_DATES.length - 1
+  const dayIdx = getCurrentDayIndex()
 
   const completedByLga = new Map<string, number>()
   for (const f of facilities) {
@@ -210,12 +213,14 @@ export function lgaScheduleProgress(
 
   return LGA_DAY_PLANS.map(plan => {
     const completed = completedByLga.get(plan.lga) ?? 0
-    const dueByNow = plan.dayCumulative[currentDayIdx] ?? plan.target
+    const dueByNow = plan.dayCumulative[dayIdx] ?? plan.target
+    const cgTarget = plan.target * CAREGIVER_PER_FACILITY
+    const cgDueByNow = dueByNow * CAREGIVER_PER_FACILITY
     const pct = dueByNow > 0 ? Math.round(completed / dueByNow * 100) : (completed > 0 ? 100 : 0)
     const status: LgaScheduleProgress['status'] =
       pct >= 100 ? 'on_track' :
       pct >= 75 ? 'slightly_behind' : 'behind'
-    return { lga: plan.lga, state: plan.state, target: plan.target, dueByNow, completed, pct, status }
+    return { lga: plan.lga, state: plan.state, target: plan.target, dueByNow, completed, pct, cgTarget, cgDueByNow, status }
   })
 }
 
@@ -230,11 +235,13 @@ export function stateScheduleProgress(
     const target = stateLgas.reduce((s, p) => s + p.target, 0)
     const dueByNow = stateLgas.reduce((s, p) => s + p.dueByNow, 0)
     const completed = stateLgas.reduce((s, p) => s + p.completed, 0)
+    const cgTarget = stateLgas.reduce((s, p) => s + p.cgTarget, 0)
+    const cgDueByNow = stateLgas.reduce((s, p) => s + p.cgDueByNow, 0)
     const pct = dueByNow > 0 ? Math.round(completed / dueByNow * 100) : (completed > 0 ? 100 : 0)
     const status: LgaScheduleProgress['status'] =
       pct >= 100 ? 'on_track' :
       pct >= 75 ? 'slightly_behind' : 'behind'
-    result.push({ lga: state, state, target, dueByNow, completed, pct, status })
+    result.push({ lga: state, state, target, dueByNow, completed, pct, cgTarget, cgDueByNow, status })
   }
   return result
 }

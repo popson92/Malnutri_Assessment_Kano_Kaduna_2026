@@ -3,10 +3,10 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { PageHeader, KpiCard, SectionCard, StatusBadge } from '@/components/ui'
 import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeCountDrilldown } from '@/components/charts'
 import { useStore } from '@/store'
-import { SAMPLING_TARGETS, getLgaLabel, CAREGIVER_TARGET_PER_FACILITY } from '@/config/geo'
+import { SAMPLING_TARGETS, getLgaLabel } from '@/config/geo'
 import {
   completedFacilities, countByOutcome, replacementCount,
-  teamPerformance, completedCaregiverInterviews, caregiverTarget, lgaSummaries,
+  teamPerformance, completedCaregiverInterviews, caregiverTarget,
   type TeamStats,
 } from '@/analytics/indicators'
 import { getTeamsForLga } from '@/data/teamRoster'
@@ -43,7 +43,6 @@ export default function FieldworkProgress() {
   const scheduleData = useMemo(() => scheduleVsActualByDay(facilities), [facilities])
   const replacements = useMemo(() => replacementCount(facilities), [facilities])
   const teams = useMemo(() => teamPerformance(facilities, caregivers), [facilities, caregivers])
-  const lgaData = useMemo(() => lgaSummaries(facilities, caregivers), [facilities, caregivers])
   const schedLgaProgress = useMemo(() => lgaScheduleProgress(facilities), [facilities])
   const schedStateProgress = useMemo(() => stateScheduleProgress(facilities), [facilities])
 
@@ -239,11 +238,12 @@ export default function FieldworkProgress() {
                   <tbody>
                     {schedStateProgress.map(sp => {
                       const stateLabel = sp.state === 'kaduna' ? 'Kaduna' : 'Kano'
-                      const cgTarget = SAMPLING_TARGETS[sp.state].facilities * CAREGIVER_TARGET_PER_FACILITY
                       const cgDone = caregivers.filter(c => c.a_state === sp.state && c.c_contact === 'yes' && c.c_consent === 'yes').length
-                      const cgPct = cgTarget > 0 ? Math.round(cgDone / cgTarget * 100) : 0
+                      const cgPct = sp.cgDueByNow > 0 ? Math.round(cgDone / sp.cgDueByNow * 100) : 0
                       const duePct = sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : 100
                       const completedPct = sp.target > 0 ? Math.min(100, Math.round(sp.completed / sp.target * 100)) : 0
+                      const cgDuePct = sp.cgTarget > 0 ? Math.min(100, Math.round(sp.cgDueByNow / sp.cgTarget * 100)) : 100
+                      const cgCompPct = sp.cgTarget > 0 ? Math.min(100, Math.round(cgDone / sp.cgTarget * 100)) : 0
                       const stateLgas = schedLgaProgress
                         .filter(l => l.state === sp.state)
                         .sort((a, b) => getLgaLabel(a.lga).localeCompare(getLgaLabel(b.lga)))
@@ -257,8 +257,8 @@ export default function FieldworkProgress() {
                             </td>
                             <td className="py-3 pr-4 text-right font-semibold">{sp.pct}%</td>
                             <td className="py-3 pr-4">
-                              <div className="font-semibold mb-1">{cgDone} / {cgTarget} target</div>
-                              <ScheduleBar value={Math.min(100, cgPct)} />
+                              <div className="font-semibold mb-1">{cgDone} / {sp.cgDueByNow} due</div>
+                              <ScheduleBar value={cgCompPct} tick={cgDuePct} />
                             </td>
                             <td className="py-3 pr-4 text-right font-semibold">{cgPct}%</td>
                             <td className="py-3 text-right">
@@ -266,11 +266,12 @@ export default function FieldworkProgress() {
                             </td>
                           </tr>
                           {stateLgas.map(lp => {
-                            const lcgTarget = lp.target * CAREGIVER_TARGET_PER_FACILITY
                             const lcgDone = caregivers.filter(c => c.a_lga === lp.lga && c.c_contact === 'yes' && c.c_consent === 'yes').length
-                            const lcgPct = lcgTarget > 0 ? Math.round(lcgDone / lcgTarget * 100) : 0
+                            const lcgPct = lp.cgDueByNow > 0 ? Math.round(lcgDone / lp.cgDueByNow * 100) : 0
                             const lduePct = lp.target > 0 ? Math.min(100, Math.round(lp.dueByNow / lp.target * 100)) : 100
                             const lcompPct = lp.target > 0 ? Math.min(100, Math.round(lp.completed / lp.target * 100)) : 0
+                            const lcgDuePct = lp.cgTarget > 0 ? Math.min(100, Math.round(lp.cgDueByNow / lp.cgTarget * 100)) : 100
+                            const lcgCompPct = lp.cgTarget > 0 ? Math.min(100, Math.round(lcgDone / lp.cgTarget * 100)) : 0
                             return (
                               <tr key={lp.lga} className="border-b border-border/50">
                                 <td className="py-2.5 pr-4 pl-4 text-muted">{getLgaLabel(lp.lga)}</td>
@@ -280,8 +281,8 @@ export default function FieldworkProgress() {
                                 </td>
                                 <td className="py-2.5 pr-4 text-right font-medium">{lp.pct}%</td>
                                 <td className="py-2.5 pr-4">
-                                  <div className="mb-1">{lcgDone} / {lcgTarget} target</div>
-                                  <ScheduleBar value={Math.min(100, lcgPct)} />
+                                  <div className="mb-1">{lcgDone} / {lp.cgDueByNow} due</div>
+                                  <ScheduleBar value={lcgCompPct} tick={lcgDuePct} />
                                 </td>
                                 <td className="py-2.5 pr-4 text-right font-medium">{lcgPct}%</td>
                                 <td className="py-2.5 text-right">

@@ -132,22 +132,23 @@ export default function Overview() {
               <tbody>
                 {stateProgress.map(sp => {
                   const stateLabel = sp.state === 'kaduna' ? 'Kaduna' : 'Kano'
-                  const cgTarget = SAMPLING_TARGETS[sp.state].facilities * CAREGIVER_TARGET_PER_FACILITY
                   const cgDone = caregivers.filter(c => c.a_state === sp.state && c.c_contact === 'yes' && c.c_consent === 'yes').length
-                  const cgPct = cgTarget > 0 ? Math.round(cgDone / cgTarget * 100) : 0
+                  const cgPct = sp.cgDueByNow > 0 ? Math.round(cgDone / sp.cgDueByNow * 100) : 0
                   const duePct = sp.target > 0 ? Math.min(100, Math.round(sp.dueByNow / sp.target * 100)) : 100
                   const completedPct = sp.target > 0 ? Math.min(100, Math.round(sp.completed / sp.target * 100)) : 0
+                  const cgDuePct = sp.cgTarget > 0 ? Math.min(100, Math.round(sp.cgDueByNow / sp.cgTarget * 100)) : 100
+                  const cgCompPct = sp.cgTarget > 0 ? Math.min(100, Math.round(cgDone / sp.cgTarget * 100)) : 0
                   return (
                     <tr key={sp.state} className="border-b border-border/50">
                       <td className="py-3 pr-4 font-semibold capitalize">{stateLabel}</td>
                       <td className="py-3 pr-4">
-                        <div className="text-xs font-medium mb-1">{sp.completed} / {sp.target} due</div>
+                        <div className="text-xs font-medium mb-1">{sp.completed} / {sp.dueByNow} due</div>
                         <ProgressBar value={completedPct} tick={duePct} />
                       </td>
                       <td className="py-3 pr-4 text-right font-medium">{sp.pct}%</td>
                       <td className="py-3 pr-4">
-                        <div className="text-xs font-medium mb-1">{cgDone} / {cgTarget} target</div>
-                        <ProgressBar value={Math.min(100, cgPct)} />
+                        <div className="text-xs font-medium mb-1">{cgDone} / {sp.cgDueByNow} due</div>
+                        <ProgressBar value={cgCompPct} tick={cgDuePct} />
                       </td>
                       <td className="py-3 pr-4 text-right font-medium">{cgPct}%</td>
                       <td className="py-3 text-right">
