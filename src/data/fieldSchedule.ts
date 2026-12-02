@@ -166,19 +166,17 @@ export function scheduleVsActualByDay(
     ? LGA_DAY_PLANS.filter(p => p.state === state)
     : LGA_DAY_PLANS
 
-  const completedByDate = new Map<string, number>()
-  for (const f of facilities) {
-    if (f.a_outcome !== 'completed') continue
-    if (state && f.a_state !== state) continue
-    completedByDate.set(f.a_date, (completedByDate.get(f.a_date) ?? 0) + 1)
-  }
+  const completed = facilities.filter(f => {
+    if (f.a_outcome !== 'completed') return false
+    if (state && f.a_state !== state) return false
+    return true
+  })
 
   let cumPlanned = 0
-  let cumCompleted = 0
   return COLLECTION_DAY_DATES.map((date, i) => {
     const dayPlanned = plans.reduce((s, p) => s + (p.dayPlanned[i] ?? 0), 0)
     cumPlanned += dayPlanned
-    cumCompleted += completedByDate.get(date) ?? 0
+    const cumCompleted = completed.filter(f => f.a_date <= date).length
     return {
       day: date,
       dayLabel: `D${i + 1}`,
