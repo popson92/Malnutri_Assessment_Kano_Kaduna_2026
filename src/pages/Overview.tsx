@@ -44,21 +44,31 @@ const STATUS_LABELS = {
 }
 
 export default function Overview() {
-  const { facilities, caregivers, syncStatus } = useStore()
+  const { facilities, caregivers, syncStatus, filters } = useStore()
   const outcomeDrilldown = useChartDrilldown()
 
+  const stateFilter = filters.state
+  const target = stateFilter ? SAMPLING_TARGETS[stateFilter].facilities : SAMPLING_TARGETS.total.facilities
+
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
-  const compRate = useMemo(() => completionRate(facilities), [facilities])
+  const compRate = useMemo(() => completionRate(facilities, stateFilter ?? undefined), [facilities, stateFilter])
   const cgCompleted = useMemo(() => completedCaregiverInterviews(caregivers), [caregivers])
-  const cgTarget = useMemo(() => caregiverTarget(), [])
-  const cgRate = useMemo(() => caregiverAchievement(caregivers), [caregivers])
+  const cgTgt = useMemo(() => caregiverTarget(stateFilter ?? undefined), [stateFilter])
+  const cgRate = useMemo(() => caregiverAchievement(caregivers, stateFilter ?? undefined), [caregivers, stateFilter])
   const followUp = useMemo(() => facilitiesRequiringFollowUp(facilities), [facilities])
   const dqFlags = useMemo(() => dataQualityFlags(facilities), [facilities])
   const outcomes = useMemo(() => countByOutcome(facilities), [facilities])
   const scHL = useMemo(() => stockCardHeadlineIndicators(facilities), [facilities])
   const scheduleData = useMemo(() => scheduleChartData(facilities), [facilities])
-  const stateProgress = useMemo(() => stateScheduleProgress(facilities), [facilities])
-  const lgaProgress = useMemo(() => lgaScheduleProgress(facilities), [facilities])
+  const stateProgress = useMemo(() => {
+    const all = stateScheduleProgress(facilities)
+    return stateFilter ? all.filter(s => s.state === stateFilter) : all
+  }, [facilities, stateFilter])
+  const lgaProgress = useMemo(() => {
+    const all = lgaScheduleProgress(facilities)
+    return stateFilter ? all.filter(l => l.state === stateFilter) : all
+  }, [facilities, stateFilter])
+  const visibleStates = stateFilter ? [stateFilter] : (['kano', 'kaduna'] as const)
 
   const outcomeData = Object.entries(outcomes).map(([key, value]) => ({
     name: OUTCOME_LABELS[key] ?? key,
@@ -77,7 +87,7 @@ export default function Overview() {
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <KpiCard
           title="Facilities Sampled"
-          value={SAMPLING_TARGETS.total.facilities}
+          value={target}
           icon={<Building2 size={20} />}
         />
         <KpiCard
@@ -96,7 +106,7 @@ export default function Overview() {
         <KpiCard
           title="Caregiver Interviews"
           value={cgCompleted.length}
-          subtitle={`${(cgRate * 100).toFixed(1)}% of ${cgTarget} target`}
+          subtitle={`${(cgRate * 100).toFixed(1)}% of ${cgTgt} target`}
           icon={<Users size={20} />}
         />
         <KpiCard
@@ -173,7 +183,7 @@ export default function Overview() {
       {/* Charts row */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {/* Cumulative completion vs plan */}
-        <SectionCard title="Facility Assessment" subtitle="Cumulative by state · Kaduna has schedule, Kano shows target">
+        <SectionCard title="Facility Assessment" subtitle={stateFilter ? `${stateFilter === 'kaduna' ? 'Kaduna' : 'Kano'} cumulative progress` : 'Cumulative by state · Kaduna has schedule, Kano shows target'}>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={scheduleData}>
@@ -182,10 +192,18 @@ export default function Overview() {
                 <YAxis tick={{ fontSize: 10 }} />
                 <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="kadunaPlanned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kaduna Planned" />
-                <Line type="monotone" dataKey="kadunaCompleted" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Kaduna Completed" />
-                <Line type="monotone" dataKey="kanoTarget" stroke="#CBD5E1" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kano Target" />
-                <Line type="monotone" dataKey="kanoCompleted" stroke="#65A5DF" strokeWidth={2.5} dot={{ r: 4, fill: '#65A5DF' }} name="Kano Completed" />
+                {(!stateFilter || stateFilter === 'kaduna') && (
+                  <Line type="monotone" dataKey="kadunaPlanned" stroke="#94A3B8" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kaduna Planned" />
+                )}
+                {(!stateFilter || stateFilter === 'kaduna') && (
+                  <Line type="monotone" dataKey="kadunaCompleted" stroke="#3678B9" strokeWidth={2.5} dot={{ r: 4, fill: '#3678B9' }} name="Kaduna Completed" />
+                )}
+                {(!stateFilter || stateFilter === 'kano') && (
+                  <Line type="monotone" dataKey="kanoTarget" stroke="#CBD5E1" strokeWidth={2} strokeDasharray="6 3" dot={false} name="Kano Target" />
+                )}
+                {(!stateFilter || stateFilter === 'kano') && (
+                  <Line type="monotone" dataKey="kanoCompleted" stroke="#65A5DF" strokeWidth={2.5} dot={{ r: 4, fill: '#65A5DF' }} name="Kano Completed" />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -320,7 +338,7 @@ export default function Overview() {
 
         <SectionCard title="Caregiver Interviews by State">
           <div className="space-y-4">
-            {(['kano', 'kaduna'] as const).map(state => {
+            {visibleStates.map(state => {
               const stateCg = caregivers.filter(c => c.a_state === state)
               const stateCompleted = stateCg.filter(c => c.c_contact === 'yes' && c.c_consent === 'yes').length
               const stateTarget = SAMPLING_TARGETS[state].facilities * CAREGIVER_TARGET_PER_FACILITY
