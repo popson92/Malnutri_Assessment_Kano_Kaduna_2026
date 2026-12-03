@@ -62,6 +62,8 @@ function mapMonthly(raw: Record<string, unknown>): MonthlyRecord {
     m_imam_rrec: num(g('m_imam_rrec')),
     m_imam_rbal: num(g('m_imam_rbal')),
     m_dhis2_cmam: num(g('m_dhis2_cmam')),
+    m_rrec: num(g('m_rrec')),
+    m_rdisp: num(g('m_rdisp')),
   }
 }
 
@@ -213,6 +215,8 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
     c_stock_months: num(raw['c/c_stock_months']),
     c_stock_adm: num(raw['c/c_stock_adm']),
     c_sach_adm: num(raw['c/c_sach_adm']),
+    c_rrec_m: num(raw['c/c_rrec_m']),
+    c_rdisp_m: num(raw['c/c_rdisp_m']),
 
     d_n3: num(raw['d/d_n3']),
     d_n: num(raw['d/d_n']),

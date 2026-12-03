@@ -117,6 +117,7 @@ export const MONTHLY_REPEAT_FIELDS = [
   'm_imam_nonrec', 'm_imam_tout',
   'm_imam_rrec', 'm_imam_rbal',
   'm_dhis2_cmam',
+  'm_rrec', 'm_rdisp',
 ] as const
 
 export const STOCK_CARD_REPEAT_FIELDS = [

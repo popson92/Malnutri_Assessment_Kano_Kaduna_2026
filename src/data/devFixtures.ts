@@ -72,6 +72,8 @@ function genMonthly(): MonthlyRecord[] {
       m_imam_rrec: hasData ? rng(0, 400) : null,
       m_imam_rbal: hasData ? rng(0, 500) : null,
       m_dhis2_cmam: null,
+      m_rrec: hasData ? rng(50, 600) : null,
+      m_rdisp: hasData ? rng(30, 500) : null,
     }
   })
 }
@@ -280,6 +282,8 @@ export function generateDevFacilities(): FacilityRecord[] {
         c_stock_months: isCompleted ? stockMonths : null,
         c_stock_adm: isCompleted ? rng(0, 20) : null,
         c_sach_adm: isCompleted && totVer > 0 ? parseFloat((rng(50, 200) / totVer).toFixed(1)) : null,
+        c_rrec_m: isCompleted ? rng(200, 5000) : null,
+        c_rdisp_m: isCompleted ? rng(150, 4500) : null,
         d_n3: isCompleted ? 3 : null,
         d_n: isCompleted ? patients.length : null,
         d_rev: isCompleted ? patients.length : null,

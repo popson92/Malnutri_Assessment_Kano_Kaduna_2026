@@ -15,7 +15,7 @@ import { INDICATORS, type IndicatorDef } from '@/analytics/indicatorRegistry'
 import type { MonthlyFieldKey } from '@/analytics/outlierEngine'
 import type { FacilityRecord, MonthlyRecord } from '@/types'
 
-type Tab = 'flags' | 'trends' | 'outliers' | 'by-team' | 'register' | 'availability' | 'follow-up'
+type Tab = 'flags' | 'trends' | 'outliers' | 'by-team' | 'register' | 'rutf' | 'availability' | 'follow-up'
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: 'badge-danger',
@@ -193,6 +193,7 @@ export default function DataQuality() {
           ['outliers', 'Outlier Detection'],
           ['by-team', 'Team Analysis'],
           ['register', 'Register Verification'],
+          ['rutf', 'RUTF Analysis'],
           ['availability', 'Data Availability'],
           ['follow-up', 'Flags & Follow-up'],
         ] as [Tab, string][]).map(([key, label]) => (
@@ -446,6 +447,10 @@ export default function DataQuality() {
             </SectionCard>
           </div>
         </>
+      )}
+
+      {tab === 'rutf' && (
+        <RutfAnalysisTab facilities={completed} />
       )}
 
       {tab === 'availability' && (
@@ -1084,6 +1089,295 @@ function OutlierTable({ outliers }: { outliers: OutlierResult[] }) {
         </table>
       </div>
     </SectionCard>
+  )
+}
+
+/* ─── RUTF Analysis Tab ─── */
+
+interface RutfMonthPoint {
+  month: string
+  monthIdx: number
+  received: number | null
+  dispensed: number | null
+  admissions: number | null
+  ratio: number | null
+}
+
+function RutfAnalysisTab({ facilities }: { facilities: FacilityRecord[] }) {
+  const stats = useMemo(() => {
+    let totalRec = 0
+    let totalDisp = 0
+    let totalAdm = 0
+    let stockoutMonths = 0
+    let totalMonthsWithData = 0
+    let facilitiesWithRutf = 0
+
+    const monthMap = new Map<number, { label: string; rec: number; disp: number; adm: number; count: number }>()
+
+    const facilityRows: {
+      name: string; lga: string; state: string; team: string
+      received: number; dispensed: number; ratio: number | null
+      admissions: number; stockoutMonths: number; monthsWithData: number
+    }[] = []
+
+    for (const f of facilities) {
+      let fRec = 0, fDisp = 0, fAdm = 0, fStock = 0, fMonths = 0
+      let hasAnyRutf = false
+
+      for (const m of f.monthlyData) {
+        const rec = m.m_rrec
+        const disp = m.m_rdisp
+        const adm = m.m_new
+
+        if (rec != null || disp != null) {
+          hasAnyRutf = true
+          fMonths++
+          totalMonthsWithData++
+          if (rec != null) { fRec += rec; totalRec += rec }
+          if (disp != null) { fDisp += disp; totalDisp += disp }
+          if (adm != null) { fAdm += adm; totalAdm += adm }
+          if (m.m_stock === 'yes') { fStock++; stockoutMonths++ }
+
+          let entry = monthMap.get(m.m_idx)
+          if (!entry) {
+            entry = { label: m.m_label, rec: 0, disp: 0, adm: 0, count: 0 }
+            monthMap.set(m.m_idx, entry)
+          }
+          if (rec != null) entry.rec += rec
+          if (disp != null) entry.disp += disp
+          if (adm != null) entry.adm += adm
+          entry.count++
+        }
+      }
+
+      if (hasAnyRutf) {
+        facilitiesWithRutf++
+        facilityRows.push({
+          name: f.pre_fname,
+          lga: getLgaLabel(f.a_lga),
+          state: getStateLabel(f.a_state),
+          team: f.a_team,
+          received: fRec,
+          dispensed: fDisp,
+          ratio: fRec > 0 ? parseFloat((fDisp / fRec).toFixed(2)) : null,
+          admissions: fAdm,
+          stockoutMonths: fStock,
+          monthsWithData: fMonths,
+        })
+      }
+    }
+
+    facilityRows.sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))
+
+    const sorted = [...monthMap.entries()].sort((a, b) => a[0] - b[0])
+    const monthlyData: RutfMonthPoint[] = sorted.map(([idx, e]) => ({
+      month: e.label,
+      monthIdx: idx,
+      received: e.count > 0 ? Math.round(e.rec / e.count) : null,
+      dispensed: e.count > 0 ? Math.round(e.disp / e.count) : null,
+      admissions: e.count > 0 ? Math.round(e.adm / e.count) : null,
+      ratio: e.rec > 0 ? parseFloat((e.disp / e.rec).toFixed(2)) : null,
+    }))
+
+    const overallRatio = totalRec > 0 ? parseFloat((totalDisp / totalRec).toFixed(2)) : null
+    const sachetsPerAdm = totalAdm > 0 ? parseFloat((totalDisp / totalAdm).toFixed(1)) : null
+
+    return {
+      totalRec, totalDisp, totalAdm, stockoutMonths, totalMonthsWithData,
+      facilitiesWithRutf, overallRatio, sachetsPerAdm,
+      monthlyData, facilityRows,
+    }
+  }, [facilities])
+
+  const stockoutFacilities = useMemo(() =>
+    facilities.filter(f => (f.c_stock_months ?? 0) > 0).map(f => ({
+      name: f.pre_fname,
+      lga: getLgaLabel(f.a_lga),
+      state: getStateLabel(f.a_state),
+      team: f.a_team,
+      stockoutMonths: f.c_stock_months ?? 0,
+      totalReceived: f.c_rrec_m,
+      totalDispensed: f.c_rdisp_m,
+    })).sort((a, b) => b.stockoutMonths - a.stockoutMonths)
+  , [facilities])
+
+  const highDispenseRatio = useMemo(() =>
+    stats.facilityRows.filter(f => f.ratio != null && f.ratio > 1.2)
+  , [stats.facilityRows])
+
+  if (stats.facilitiesWithRutf === 0) {
+    return (
+      <div className="mt-6 rounded-lg border border-border p-8 text-center text-sm text-muted">
+        No RUTF data available yet. RUTF fields (received &amp; dispensed) will appear as facilities submit updated forms.
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-7">
+        <KpiCard title="Facilities with RUTF Data" value={stats.facilitiesWithRutf} subtitle={`of ${facilities.length}`} />
+        <KpiCard title="Total Received" value={stats.totalRec.toLocaleString()} subtitle="sachets" />
+        <KpiCard title="Total Dispensed" value={stats.totalDisp.toLocaleString()} subtitle="sachets" />
+        <KpiCard title="Dispense Ratio" value={stats.overallRatio ?? '—'} subtitle="dispensed / received" color={stats.overallRatio != null && stats.overallRatio > 1.2 ? 'warning' : 'default'} />
+        <KpiCard title="Sachets / Admission" value={stats.sachetsPerAdm ?? '—'} subtitle="avg consumption" />
+        <KpiCard title="Stockout Months" value={stats.stockoutMonths} subtitle={`across ${stockoutFacilities.length} facilities`} color={stats.stockoutMonths > 0 ? 'danger' : 'default'} />
+        <KpiCard title="Months with Data" value={stats.totalMonthsWithData} subtitle="facility-months" />
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <SectionCard title="RUTF Received vs Dispensed" subtitle="Average per facility by month">
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={stats.monthlyData} margin={{ top: 10, right: 20, left: 10, bottom: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                <XAxis dataKey="month" tick={{ fontSize: 10 }} angle={-30} textAnchor="end" height={45} />
+                <YAxis tick={{ fontSize: 10 }} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="received" stroke="#7C3AED" strokeWidth={2} dot={{ r: 3 }} name="Received" connectNulls />
+                <Line type="monotone" dataKey="dispensed" stroke="#A78BFA" strokeWidth={2} dot={{ r: 3 }} name="Dispensed" connectNulls />
+                <Line type="monotone" dataKey="admissions" stroke="#3678B9" strokeWidth={1.5} dot={{ r: 2 }} strokeDasharray="5 3" name="Admissions" connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="Dispense Ratio Trend" subtitle="Dispensed / Received by month (1.0 = balanced)">
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stats.monthlyData} margin={{ top: 10, right: 20, left: 10, bottom: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                <XAxis dataKey="month" tick={{ fontSize: 10 }} angle={-30} textAnchor="end" height={45} />
+                <YAxis tick={{ fontSize: 10 }} domain={[0, 'auto']} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+                <ReferenceLine y={1} stroke="#059669" strokeDasharray="4 4" label={{ value: '1.0', fontSize: 10, fill: '#059669' }} />
+                <Bar dataKey="ratio" fill="#7C3AED" name="Dispense Ratio" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </SectionCard>
+      </div>
+
+      {highDispenseRatio.length > 0 && (
+        <div className="mt-6">
+          <SectionCard title="High Dispense Ratio Facilities" subtitle={`${highDispenseRatio.length} facilities dispensing more than received (ratio > 1.2)`}>
+            <div className="overflow-x-auto max-h-72">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">Facility</th>
+                    <th className="pb-2 pr-3">LGA</th>
+                    <th className="pb-2 pr-3">State</th>
+                    <th className="pb-2 pr-3 text-right">Received</th>
+                    <th className="pb-2 pr-3 text-right">Dispensed</th>
+                    <th className="pb-2 pr-3 text-right">Ratio</th>
+                    <th className="pb-2">Team</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {highDispenseRatio.map((f, i) => (
+                    <tr key={i} className="border-b border-border/50">
+                      <td className="py-2 pr-3 font-medium">{f.name}</td>
+                      <td className="py-2 pr-3 text-muted">{f.lga}</td>
+                      <td className="py-2 pr-3 text-muted">{f.state}</td>
+                      <td className="py-2 pr-3 text-right">{f.received.toLocaleString()}</td>
+                      <td className="py-2 pr-3 text-right">{f.dispensed.toLocaleString()}</td>
+                      <td className="py-2 pr-3 text-right font-semibold text-danger">{f.ratio?.toFixed(2)}</td>
+                      <td className="py-2 text-muted">{f.team}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {stockoutFacilities.length > 0 && (
+        <div className="mt-6">
+          <SectionCard title="RUTF Stockout Facilities" subtitle={`${stockoutFacilities.length} facilities reported at least one stockout month`}>
+            <div className="overflow-x-auto max-h-72">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">Facility</th>
+                    <th className="pb-2 pr-3">LGA</th>
+                    <th className="pb-2 pr-3">State</th>
+                    <th className="pb-2 pr-3 text-right">Stockout Months</th>
+                    <th className="pb-2 pr-3 text-right">Total Received</th>
+                    <th className="pb-2 pr-3 text-right">Total Dispensed</th>
+                    <th className="pb-2">Team</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stockoutFacilities.map((f, i) => (
+                    <tr key={i} className="border-b border-border/50">
+                      <td className="py-2 pr-3 font-medium">{f.name}</td>
+                      <td className="py-2 pr-3 text-muted">{f.lga}</td>
+                      <td className="py-2 pr-3 text-muted">{f.state}</td>
+                      <td className="py-2 pr-3 text-right font-semibold text-danger">{f.stockoutMonths}</td>
+                      <td className="py-2 pr-3 text-right">{f.totalReceived?.toLocaleString() ?? '—'}</td>
+                      <td className="py-2 pr-3 text-right">{f.totalDispensed?.toLocaleString() ?? '—'}</td>
+                      <td className="py-2 text-muted">{f.team}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      <div className="mt-6">
+        <SectionCard title="Facility RUTF Summary" subtitle={`${stats.facilityRows.length} facilities with RUTF data, sorted by dispense ratio`}>
+          <div className="overflow-x-auto max-h-96">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-white">
+                <tr className="border-b text-left text-muted">
+                  <th className="pb-2 pr-3">Facility</th>
+                  <th className="pb-2 pr-3">LGA</th>
+                  <th className="pb-2 pr-3">State</th>
+                  <th className="pb-2 pr-3 text-right">Received</th>
+                  <th className="pb-2 pr-3 text-right">Dispensed</th>
+                  <th className="pb-2 pr-3 text-right">Ratio</th>
+                  <th className="pb-2 pr-3 text-right">Admissions</th>
+                  <th className="pb-2 pr-3 text-right">Stockouts</th>
+                  <th className="pb-2 pr-3 text-right">Months</th>
+                  <th className="pb-2">Team</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stats.facilityRows.map((f, i) => (
+                  <tr key={i} className="border-b border-border/50">
+                    <td className="py-2 pr-3 font-medium">{f.name}</td>
+                    <td className="py-2 pr-3 text-muted">{f.lga}</td>
+                    <td className="py-2 pr-3 text-muted">{f.state}</td>
+                    <td className="py-2 pr-3 text-right">{f.received.toLocaleString()}</td>
+                    <td className="py-2 pr-3 text-right">{f.dispensed.toLocaleString()}</td>
+                    <td className="py-2 pr-3 text-right font-medium">
+                      <span className={f.ratio != null && f.ratio > 1.2 ? 'text-danger' : f.ratio != null && f.ratio < 0.5 ? 'text-amber-600' : ''}>
+                        {f.ratio?.toFixed(2) ?? '—'}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3 text-right">{f.admissions}</td>
+                    <td className="py-2 pr-3 text-right">
+                      {f.stockoutMonths > 0 ? (
+                        <span className="text-danger font-semibold">{f.stockoutMonths}</span>
+                      ) : (
+                        <span className="text-muted">0</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-right text-muted">{f.monthsWithData}</td>
+                    <td className="py-2 text-muted">{f.team}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+      </div>
+    </>
   )
 }
 

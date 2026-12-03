@@ -126,6 +126,8 @@ export interface FacilityRecord {
   c_stock_months: number | null
   c_stock_adm: number | null
   c_sach_adm: number | null
+  c_rrec_m: number | null
+  c_rdisp_m: number | null
 
   // Section E: Patient records (group d, aggregated)
   d_n3: number | null
@@ -236,6 +238,8 @@ export interface MonthlyRecord {
   m_imam_rrec: number | null
   m_imam_rbal: number | null
   m_dhis2_cmam: number | null
+  m_rrec: number | null
+  m_rdisp: number | null
 }
 
 export interface PatientRecord {
