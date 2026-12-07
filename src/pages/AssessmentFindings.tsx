@@ -9,6 +9,7 @@ import { ChartTooltip, DrilldownPanel, useChartDrilldown, computeDrilldown } fro
 import {
   MonthlyComparisonTooltip, AgreementCategoryTooltip, StockoutMonthTooltip,
 } from '@/components/charts/ReconciliationTooltip'
+import { AgreementHeatmap } from '@/components/charts/AgreementHeatmap'
 import { useStore } from '@/store'
 import { completedFacilities, rutfDiscrepancySummary } from '@/analytics/indicators'
 import { getLgaLabel } from '@/config/geo'
@@ -616,6 +617,14 @@ export default function AssessmentFindings() {
                 <p className="text-xs text-muted flex items-center justify-center h-full">No trend data available</p>
               )}
             </div>
+          </SectionCard>
+
+          {/* Chart 8: Facility-Month Agreement Heatmap */}
+          <SectionCard
+            title="Facility-Month Agreement Heatmap"
+            subtitle={`Each cell shows the agreement classification for one facility-month observation · ${indicatorLabel}`}
+          >
+            <AgreementHeatmap summaries={facSummaries} maxFacilities={50} />
           </SectionCard>
 
           {/* Chart 4: LGA-Level Agreement */}

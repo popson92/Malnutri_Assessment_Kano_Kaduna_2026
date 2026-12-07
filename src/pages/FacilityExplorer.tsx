@@ -12,6 +12,11 @@ import { DEFAULT_PARAMS, REFERENCE_MONTHS } from '@/config/fieldMappings'
 import { getMasterFacility } from '@/data/facilityMaster'
 import { getPreloadForFacility, getPreloadRecord } from '@/data/monthlyPreload'
 import { analyzeFacilityCoverage, analyzeStockCard } from '@/analytics/stockCardAnalytics'
+import {
+  buildFacilitySummaries, formatPct, formatRatio,
+  SIMPLIFIED_BAND_LABELS, SIMPLIFIED_BAND_COLORS,
+  type FacilitySummary,
+} from '@/analytics/facilityReconciliationAnalytics'
 import { Settings2, ChevronDown, ChevronUp, Eye, EyeOff, Download } from 'lucide-react'
 import type { FacilityRecord, MonthlyRecord } from '@/types'
 
@@ -50,16 +55,25 @@ interface FacilityRow {
   dRev: number | null
   dValid: number | null
   dInvalid: number | null
+  // Reconciliation
+  reconAgreement: number | null
+  reconRatio: number | null
+  reconBand: string
+  reconBandColor: string
+  reconWithinTol: number | null
+  reconStockouts: number
+  reconDiscrepancy: number
   // Coverage
   monthsAvail: number | null
   completeness: number
 }
 
-type ColGroup = 'id' | 'admission' | 'outcomes' | 'rutf' | 'stockCards' | 'records' | 'coverage'
+type ColGroup = 'id' | 'admission' | 'outcomes' | 'reconciliation' | 'rutf' | 'stockCards' | 'records' | 'coverage'
 
 const COL_GROUPS: { key: ColGroup; label: string; cols: string[] }[] = [
   { key: 'id', label: 'Identification', cols: ['code', 'name', 'lga', 'team', 'date', 'outcome', 'dq'] },
   { key: 'admission', label: 'Admissions', cols: ['regAdm', 'imamAdm', 'dhis2Adm', 'verRatio'] },
+  { key: 'reconciliation', label: 'IMAM Reconciliation', cols: ['reconAgreement', 'reconRatio', 'reconBand', 'reconWithinTol', 'reconStockouts', 'reconDiscrepancy'] },
   { key: 'outcomes', label: 'Treatment Outcomes', cols: ['cureRate', 'defRate', 'deathRate'] },
   { key: 'rutf', label: 'RUTF', cols: ['rutfMatch', 'rutfUnexp', 'impliedCourses'] },
   { key: 'stockCards', label: 'Stock Cards', cols: ['scCards', 'scCovPct', 'scReconDiscrep', 'scWithinTol'] },
@@ -74,10 +88,11 @@ function computeImpliedCourses(f: FacilityRecord): number | null {
   return Math.floor(sachets / (sachetsPerCourse * (1 + wastageAllowance)))
 }
 
-function buildRow(f: FacilityRecord): FacilityRow {
+function buildRow(f: FacilityRecord, reconMap: Map<string, FacilitySummary>): FacilityRow {
   const comp = computeFacilityCompleteness(f)
   const exits = f.c_exits
   const cov = f.a_outcome === 'completed' ? analyzeFacilityCoverage(f) : null
+  const rs = reconMap.get(f.a_fac)
   return {
     uuid: f._uuid,
     code: f.a_fac,
@@ -96,6 +111,13 @@ function buildRow(f: FacilityRecord): FacilityRow {
     cureRate: exits && exits > 0 ? ((f.c_tot_cured ?? 0) / exits) : null,
     defRate: exits && exits > 0 ? ((f.c_tot_def ?? 0) / exits) : null,
     deathRate: exits && exits > 0 ? ((f.c_tot_died ?? 0) / exits) : null,
+    reconAgreement: rs?.overallAgreementPct ?? null,
+    reconRatio: rs?.overallVerificationRatio ?? null,
+    reconBand: rs ? SIMPLIFIED_BAND_LABELS[rs.overallSimplifiedBand] : '—',
+    reconBandColor: rs ? SIMPLIFIED_BAND_COLORS[rs.overallSimplifiedBand] : '#94A3B8',
+    reconWithinTol: rs?.pctMonthsWithinTolerance ?? null,
+    reconStockouts: rs?.stockoutMonths ?? 0,
+    reconDiscrepancy: rs?.overallSignedDiscrepancy ?? 0,
     rutfMatch: f.e_match,
     rutfUnexp: f.e_unexp,
     impliedCourses: computeImpliedCourses(f),
@@ -122,12 +144,19 @@ export default function FacilityExplorer() {
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [visibleGroups, setVisibleGroups] = useState<Set<ColGroup>>(
-    new Set(['id', 'admission', 'outcomes', 'rutf'])
+    new Set(['id', 'admission', 'reconciliation', 'outcomes'])
   )
   const [showColSettings, setShowColSettings] = useState(false)
   const pageSize = 30
 
-  const rows = useMemo(() => facilities.map(buildRow), [facilities])
+  const reconMap = useMemo(() => {
+    const summaries = buildFacilitySummaries(facilities)
+    const map = new Map<string, FacilitySummary>()
+    for (const s of summaries) map.set(s.facilityCode, s)
+    return map
+  }, [facilities])
+
+  const rows = useMemo(() => facilities.map(f => buildRow(f, reconMap)), [facilities, reconMap])
 
   const filtered = useMemo(() => {
     let list = rows
@@ -300,6 +329,7 @@ export default function FacilityExplorer() {
                     <tr className="border-b border-border/50">
                       {visibleGroups.has('id') && <th colSpan={7} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left">Identification</th>}
                       {visibleGroups.has('admission') && <th colSpan={4} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Admissions</th>}
+                      {visibleGroups.has('reconciliation') && <th colSpan={6} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">IMAM Reconciliation</th>}
                       {visibleGroups.has('outcomes') && <th colSpan={3} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Treatment</th>}
                       {visibleGroups.has('rutf') && <th colSpan={3} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">RUTF</th>}
                       {visibleGroups.has('stockCards') && <th colSpan={4} className="pb-1 text-[10px] font-medium text-primary uppercase tracking-wider text-left border-l border-border/50 pl-2">Stock Cards</th>}
@@ -325,6 +355,16 @@ export default function FacilityExplorer() {
                           <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('imamAdm')}>IMAM <SortArrow col="imamAdm" /></th>
                           <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('dhis2Adm')}>DHIS2 <SortArrow col="dhis2Adm" /></th>
                           <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('verRatio')}>V.Ratio <SortArrow col="verRatio" /></th>
+                        </>
+                      )}
+                      {visibleGroups.has('reconciliation') && (
+                        <>
+                          <th className="pb-2 pr-2 text-right border-l border-border/50 pl-2 cursor-pointer select-none" onClick={() => toggleSort('reconAgreement')}>Agree% <SortArrow col="reconAgreement" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('reconRatio')}>V.Ratio <SortArrow col="reconRatio" /></th>
+                          <th className="pb-2 pr-2 cursor-pointer select-none" onClick={() => toggleSort('reconBand')}>Band <SortArrow col="reconBand" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('reconWithinTol')}>±Tol% <SortArrow col="reconWithinTol" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('reconStockouts')}>Stockouts <SortArrow col="reconStockouts" /></th>
+                          <th className="pb-2 pr-2 text-right cursor-pointer select-none" onClick={() => toggleSort('reconDiscrepancy')}>Discrep <SortArrow col="reconDiscrepancy" /></th>
                         </>
                       )}
                       {visibleGroups.has('outcomes') && (
@@ -396,6 +436,40 @@ export default function FacilityExplorer() {
                             </td>
                           </>
                         )}
+                        {visibleGroups.has('reconciliation') && (
+                          <>
+                            <td className="py-1.5 pr-2 text-right border-l border-border/30 pl-2 tabular-nums">
+                              {r.reconAgreement != null ? (
+                                <span className={r.reconAgreement >= 80 ? 'text-success' : r.reconAgreement >= 60 ? 'text-amber-600' : 'text-danger'}>
+                                  {r.reconAgreement.toFixed(1)}%
+                                </span>
+                              ) : '—'}
+                            </td>
+                            <td className="py-1.5 pr-2 text-right tabular-nums">
+                              {r.reconRatio != null ? r.reconRatio.toFixed(2) : '—'}
+                            </td>
+                            <td className="py-1.5 pr-2">
+                              <span className="inline-block rounded-full px-1.5 py-0.5 text-[9px] font-medium text-white" style={{ backgroundColor: r.reconBandColor }}>
+                                {r.reconBand}
+                              </span>
+                            </td>
+                            <td className="py-1.5 pr-2 text-right tabular-nums">
+                              {r.reconWithinTol != null ? (
+                                <span className={r.reconWithinTol >= 70 ? 'text-success' : 'text-amber-600'}>
+                                  {r.reconWithinTol.toFixed(0)}%
+                                </span>
+                              ) : '—'}
+                            </td>
+                            <td className="py-1.5 pr-2 text-right tabular-nums">
+                              {r.reconStockouts > 0 ? <span className="text-danger font-medium">{r.reconStockouts}</span> : '0'}
+                            </td>
+                            <td className="py-1.5 pr-2 text-right tabular-nums">
+                              <span className={r.reconDiscrepancy > 0 ? 'text-amber-600' : r.reconDiscrepancy < 0 ? 'text-danger' : ''}>
+                                {r.reconDiscrepancy > 0 ? '+' : ''}{r.reconDiscrepancy}
+                              </span>
+                            </td>
+                          </>
+                        )}
                         {visibleGroups.has('outcomes') && (
                           <>
                             <td className="py-1.5 pr-2 text-right border-l border-border/30 pl-2 tabular-nums">{pct(r.cureRate)}</td>
@@ -462,7 +536,7 @@ export default function FacilityExplorer() {
             {/* Detail panel */}
             <SectionCard title="Facility Detail">
               {selectedFac ? (
-                <FacilityDetailPanel facility={selectedFac} completeness={selectedCompleteness} />
+                <FacilityDetailPanel facility={selectedFac} completeness={selectedCompleteness} reconSummary={reconMap.get(selectedFac.a_fac) ?? null} />
               ) : (
                 <p className="text-sm text-muted py-8 text-center">Select a facility from the table</p>
               )}
@@ -517,9 +591,11 @@ export default function FacilityExplorer() {
 function FacilityDetailPanel({
   facility: f,
   completeness,
+  reconSummary,
 }: {
   facility: FacilityRecord
   completeness: ReturnType<typeof computeFacilityCompleteness> | null
+  reconSummary: FacilitySummary | null
 }) {
   const master = getMasterFacility(f.a_fac)
 
@@ -563,6 +639,27 @@ function FacilityDetailPanel({
             <div><span className="text-muted">Unexplained:</span><p>{f.e_unexp ?? '—'} sachets</p></div>
             <div><span className="text-muted">Implied Courses:</span><p>{computeImpliedCourses(f) ?? '—'}</p></div>
           </div>
+
+          {reconSummary && reconSummary.comparableMonths > 0 && (
+            <>
+              <hr className="border-border" />
+              <p className="text-[10px] font-medium text-muted uppercase">IMAM Reconciliation</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div><span className="text-muted">Agreement:</span><p className="font-medium">{formatPct(reconSummary.overallAgreementPct)}</p></div>
+                <div><span className="text-muted">V. Ratio:</span><p className="font-medium">{formatRatio(reconSummary.overallVerificationRatio)}</p></div>
+                <div><span className="text-muted">Band:</span>
+                  <p><span className="inline-block rounded-full px-1.5 py-0.5 text-[9px] font-medium text-white" style={{ backgroundColor: SIMPLIFIED_BAND_COLORS[reconSummary.overallSimplifiedBand] }}>
+                    {SIMPLIFIED_BAND_LABELS[reconSummary.overallSimplifiedBand]}
+                  </span></p>
+                </div>
+                <div><span className="text-muted">Signed Discrep:</span><p className="font-medium">{reconSummary.overallSignedDiscrepancy > 0 ? '+' : ''}{reconSummary.overallSignedDiscrepancy}</p></div>
+                <div><span className="text-muted">Months Matched:</span><p>{reconSummary.comparableMonths} / {reconSummary.totalMonths}</p></div>
+                <div><span className="text-muted">Within ±20%:</span><p className="font-medium">{formatPct(reconSummary.pctMonthsWithinTolerance)}</p></div>
+                <div><span className="text-muted">Stockout Months:</span><p className={reconSummary.stockoutMonths > 0 ? 'text-danger font-medium' : ''}>{reconSummary.stockoutMonths}</p></div>
+                <div><span className="text-muted">Adm in Stockout:</span><p>{reconSummary.admissionsDuringStockouts}</p></div>
+              </div>
+            </>
+          )}
 
           {completeness && (
             <>
