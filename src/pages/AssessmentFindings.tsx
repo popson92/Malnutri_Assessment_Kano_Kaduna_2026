@@ -12,6 +12,10 @@ import {
 import { AgreementHeatmap } from '@/components/charts/AgreementHeatmap'
 import { useStore } from '@/store'
 import { completedFacilities, rutfDiscrepancySummary } from '@/analytics/indicators'
+import {
+  analyzeStockCard, matchCardToAdmissions,
+  type MatchedPeriodComparison,
+} from '@/analytics/stockCardAnalytics'
 import { getLgaLabel } from '@/config/geo'
 import { DEFAULT_PARAMS } from '@/config/fieldMappings'
 import {
@@ -342,6 +346,49 @@ export default function AssessmentFindings() {
         'Facility Dispensed': d.facDisp,
       }))
   }, [fmRecords])
+
+  // Matched-period stock card vs admissions
+  const matchedCardData = useMemo(() => {
+    const results: (MatchedPeriodComparison & { state: string; lga: string })[] = []
+    for (const f of completed) {
+      for (const sc of f.stockCards) {
+        const card = analyzeStockCard(sc, f)
+        const matched = matchCardToAdmissions(card, f)
+        if (matched) results.push({ ...matched, state: f.a_state, lga: f.a_lga })
+      }
+    }
+    return results
+  }, [completed])
+
+  const matchedCardKpis = useMemo(() => {
+    const evaluable = matchedCardData.filter(m => m.relativeGap != null)
+    const within = evaluable.filter(m => m.withinTolerance)
+    const totalAdm = matchedCardData.reduce((s, m) => s + m.registerAdmissions, 0)
+    const totalCourses = matchedCardData.reduce((s, m) => s + m.cardImpliedCourses, 0)
+    return {
+      totalCards: matchedCardData.length,
+      evaluable: evaluable.length,
+      withinTolerance: within.length,
+      pctWithin: evaluable.length > 0 ? (within.length / evaluable.length) * 100 : null,
+      totalAdm,
+      totalCourses,
+      gap: totalAdm - totalCourses,
+    }
+  }, [matchedCardData])
+
+  // Geographic validation metrics
+  const geoValidation = useMemo(() => {
+    const withGps = completed.filter(f => f.a_lat != null && f.a_lon != null).length
+    const withLga = completed.filter(f => f.a_lga != null && f.a_lga !== '').length
+    const stateBreakdown = new Map<string, { total: number; withGps: number }>()
+    for (const f of completed) {
+      const existing = stateBreakdown.get(f.a_state) ?? { total: 0, withGps: 0 }
+      existing.total++
+      if (f.a_lat != null && f.a_lon != null) existing.withGps++
+      stateBreakdown.set(f.a_state, existing)
+    }
+    return { withGps, withLga, total: completed.length, byState: stateBreakdown }
+  }, [completed])
 
   // Tolerance control bar
   const ControlBar = () => (
@@ -967,6 +1014,88 @@ export default function AssessmentFindings() {
               </div>
             </SectionCard>
           </div>
+
+          {/* Matched-Period Stock Card Reconciliation */}
+          <SectionCard
+            title="Stock Card Matched-Period Reconciliation"
+            subtitle="RUTF implied treatment courses (from stock cards) compared with register admissions for the same time period"
+          >
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 mb-4">
+              <div className="rounded-lg border border-border/60 p-2.5 text-center">
+                <p className="text-lg font-bold text-ink">{matchedCardKpis.totalCards}</p>
+                <p className="text-[10px] text-muted">Matched Cards</p>
+              </div>
+              <div className="rounded-lg border border-border/60 p-2.5 text-center">
+                <p className="text-lg font-bold text-success">{matchedCardKpis.withinTolerance}</p>
+                <p className="text-[10px] text-muted">Within ±{(DEFAULT_PARAMS.matchTolerance * 100).toFixed(0)}% Tolerance</p>
+              </div>
+              <div className="rounded-lg border border-border/60 p-2.5 text-center">
+                <p className="text-lg font-bold text-ink">{matchedCardKpis.totalAdm.toLocaleString()}</p>
+                <p className="text-[10px] text-muted">Register Admissions</p>
+              </div>
+              <div className="rounded-lg border border-border/60 p-2.5 text-center">
+                <p className="text-lg font-bold text-ink">{matchedCardKpis.totalCourses.toFixed(0)}</p>
+                <p className="text-[10px] text-muted">Implied RUTF Courses</p>
+              </div>
+            </div>
+
+            {matchedCardKpis.evaluable > 0 && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-2.5 text-xs text-ink mb-4">
+                {matchedCardKpis.pctWithin != null ? matchedCardKpis.pctWithin.toFixed(0) : '—'}% of evaluable stock cards show admissions–RUTF alignment
+                within ±{(DEFAULT_PARAMS.matchTolerance * 100).toFixed(0)}% tolerance. Aggregate gap: <strong>{matchedCardKpis.gap > 0 ? '+' : ''}{matchedCardKpis.gap.toFixed(0)}</strong> (register admissions {matchedCardKpis.gap >= 0 ? '≥' : '<'} implied courses).
+              </div>
+            )}
+
+            <div className="overflow-x-auto max-h-[400px]">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white z-10">
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-2">Facility</th>
+                    <th className="pb-2 pr-2">State</th>
+                    <th className="pb-2 pr-2 text-right">Card #</th>
+                    <th className="pb-2 pr-2">Period</th>
+                    <th className="pb-2 pr-2 text-right">Register Adm</th>
+                    <th className="pb-2 pr-2 text-right">Implied Courses</th>
+                    <th className="pb-2 pr-2 text-right">Gap</th>
+                    <th className="pb-2 pr-2 text-right">Rel. Gap</th>
+                    <th className="pb-2 pr-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {matchedCardData
+                    .sort((a, b) => Math.abs(b.relativeGap ?? 0) - Math.abs(a.relativeGap ?? 0))
+                    .slice(0, 50)
+                    .map((m, i) => (
+                      <tr key={`${m.facilityCode}-${m.cardNo}-${i}`} className="border-b border-border/30">
+                        <td className="py-1.5 pr-2 font-medium max-w-[150px] truncate">{m.facilityName}</td>
+                        <td className="py-1.5 pr-2 capitalize text-muted">{m.state}</td>
+                        <td className="py-1.5 pr-2 text-right">{m.cardNo}</td>
+                        <td className="py-1.5 pr-2 text-muted">{m.fromMonth?.slice(2)} → {m.toMonth?.slice(2)}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums">{m.registerAdmissions}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums">{m.cardImpliedCourses.toFixed(1)}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums font-medium">
+                          <span className={Math.abs(m.gap) > 0 ? (m.withinTolerance ? '' : 'text-danger') : ''}>
+                            {m.gap > 0 ? '+' : ''}{m.gap.toFixed(0)}
+                          </span>
+                        </td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums">
+                          {m.relativeGap != null ? `${(m.relativeGap * 100).toFixed(0)}%` : '—'}
+                        </td>
+                        <td className="py-1.5 pr-2">
+                          <span className={`text-[10px] font-medium ${m.withinTolerance ? 'text-success' : 'text-danger'}`}>
+                            {m.withinTolerance ? 'Within' : 'Outside'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            {matchedCardData.length > 50 && (
+              <p className="text-[10px] text-muted mt-2">Showing 50 of {matchedCardData.length} matched cards, sorted by largest relative gap</p>
+            )}
+            <p className="text-[10px] text-muted mt-2">Implied courses derived from accountable RUTF sachets ÷ ({DEFAULT_PARAMS.sachetsPerCourse} sachets/course × {(1 + DEFAULT_PARAMS.wastageAllowance).toFixed(2)} wastage factor)</p>
+          </SectionCard>
         </div>
       )}
 
@@ -1060,6 +1189,64 @@ export default function AssessmentFindings() {
               </div>
             </div>
           </SectionCard>
+
+          {/* Caregiver Verification Summary */}
+          <SectionCard title="Caregiver Verification" subtitle="Contact outcomes and service confirmation from caregiver interviews">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5 py-2">
+              <div className="rounded-lg border border-border/60 p-2.5 text-center">
+                <p className="text-lg font-bold text-ink">{caregivers.length}</p>
+                <p className="text-[10px] text-muted">Total Caregivers</p>
+              </div>
+              <div className="rounded-lg border border-green-200 bg-green-50 p-2.5 text-center">
+                <p className="text-lg font-bold text-green-700">{caregivers.filter(c => c.c_contact === 'yes').length}</p>
+                <p className="text-[10px] text-green-600">Contacted</p>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-center">
+                <p className="text-lg font-bold text-amber-700">{caregivers.filter(c => c.c_contact === 'untraceable').length}</p>
+                <p className="text-[10px] text-amber-600">Untraceable</p>
+              </div>
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-center">
+                <p className="text-lg font-bold text-blue-700">{caregivers.filter(c => c.c_attend === 'yes').length}</p>
+                <p className="text-[10px] text-blue-600">Confirmed Attendance</p>
+              </div>
+              <div className="rounded-lg border border-purple-200 bg-purple-50 p-2.5 text-center">
+                <p className="text-lg font-bold text-purple-700">
+                  {caregivers.filter(c => c.c_contact === 'yes').length > 0
+                    ? `${((caregivers.filter(c => c.c_attend === 'yes').length / caregivers.filter(c => c.c_contact === 'yes').length) * 100).toFixed(0)}%`
+                    : '—'}
+                </p>
+                <p className="text-[10px] text-purple-600">Attendance Rate</p>
+              </div>
+            </div>
+            {caregivers.length > 0 && (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-muted">
+                      <th className="pb-2 pr-3">Contact Outcome</th>
+                      <th className="pb-2 pr-3 text-right">Count</th>
+                      <th className="pb-2 text-right">% of Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(['yes', 'untraceable', 'unavailable', 'refused', 'other'] as const)
+                      .map(outcome => ({
+                        label: outcome === 'yes' ? 'Contacted' : outcome.charAt(0).toUpperCase() + outcome.slice(1),
+                        count: caregivers.filter(c => c.c_contact === outcome).length,
+                      }))
+                      .filter(r => r.count > 0)
+                      .map(r => (
+                        <tr key={r.label} className="border-b border-border/50">
+                          <td className="py-2 pr-3 font-medium">{r.label}</td>
+                          <td className="py-2 pr-3 text-right">{r.count}</td>
+                          <td className="py-2 text-right">{((r.count / caregivers.length) * 100).toFixed(1)}%</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SectionCard>
         </div>
       )}
 
@@ -1102,6 +1289,91 @@ export default function AssessmentFindings() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </SectionCard>
+
+          {/* Geographic Validation */}
+          <SectionCard title="Geographic Validation" subtitle="GPS data coverage and LGA assignment completeness">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4 py-2">
+              <div className="rounded-lg border border-border/60 p-3 text-center">
+                <p className="text-lg font-bold text-ink">{geoValidation.withGps}</p>
+                <p className="text-[10px] text-muted">With GPS coordinates</p>
+              </div>
+              <div className="rounded-lg border border-border/60 p-3 text-center">
+                <p className="text-lg font-bold text-ink">{geoValidation.total - geoValidation.withGps}</p>
+                <p className="text-[10px] text-muted">Missing GPS</p>
+              </div>
+              <div className="rounded-lg border border-border/60 p-3 text-center">
+                <p className="text-lg font-bold text-ink">{geoValidation.withLga}</p>
+                <p className="text-[10px] text-muted">With LGA assigned</p>
+              </div>
+              <div className="rounded-lg border border-border/60 p-3 text-center">
+                <p className="text-lg font-bold text-ink">
+                  {geoValidation.total > 0 ? `${((geoValidation.withGps / geoValidation.total) * 100).toFixed(0)}%` : '—'}
+                </p>
+                <p className="text-[10px] text-muted">GPS coverage rate</p>
+              </div>
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">State</th>
+                    <th className="pb-2 pr-3 text-right">Total Facilities</th>
+                    <th className="pb-2 pr-3 text-right">With GPS</th>
+                    <th className="pb-2 text-right">GPS Coverage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...geoValidation.byState.entries()].map(([state, data]) => (
+                    <tr key={state} className="border-b border-border/50">
+                      <td className="py-2 pr-3 font-medium capitalize">{state}</td>
+                      <td className="py-2 pr-3 text-right">{data.total}</td>
+                      <td className="py-2 pr-3 text-right">{data.withGps}</td>
+                      <td className="py-2 text-right">
+                        <span className={data.total > 0 && (data.withGps / data.total) >= 0.9 ? 'text-success' : 'text-amber-600'}>
+                          {data.total > 0 ? `${((data.withGps / data.total) * 100).toFixed(0)}%` : '—'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+
+          {/* Weighted Verification Factor */}
+          <SectionCard title="Verification Factor Summary" subtitle="Composite verification metrics across data sources">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4 py-2">
+              <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-center">
+                <p className="text-2xl font-bold text-green-700">
+                  {totalVer > 0 && totalImam > 0 ? (totalVer / totalImam * 100).toFixed(1) : '—'}%
+                </p>
+                <p className="text-[10px] text-green-600 mt-1">Register vs IMAM Ratio</p>
+              </div>
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-center">
+                <p className="text-2xl font-bold text-blue-700">
+                  {totalRevRecords > 0 ? (totalValid / totalRevRecords * 100).toFixed(1) : '—'}%
+                </p>
+                <p className="text-[10px] text-blue-600 mt-1">Record Validation Rate</p>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center">
+                <p className="text-2xl font-bold text-amber-700">
+                  {matchedCardKpis.pctWithin != null ? matchedCardKpis.pctWithin.toFixed(0) : '—'}%
+                </p>
+                <p className="text-[10px] text-amber-600 mt-1">Stock Card Match Rate</p>
+              </div>
+              <div className="rounded-lg border border-purple-200 bg-purple-50 p-3 text-center">
+                <p className="text-2xl font-bold text-purple-700">
+                  {kpis.pctFacilitiesWithinTolerance != null ? formatPct(kpis.pctFacilitiesWithinTolerance) : '—'}
+                </p>
+                <p className="text-[10px] text-purple-600 mt-1">IMAM Agreement {tolPct}</p>
+              </div>
+            </div>
+            <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-xs text-ink">
+              These verification factors represent observed sample results from {completed.length} assessed facilities.
+              A formal weighted verification factor combining these dimensions with appropriate confidence intervals
+              requires approved methodology from the assessment team. The metrics above provide the component inputs.
             </div>
           </SectionCard>
 
