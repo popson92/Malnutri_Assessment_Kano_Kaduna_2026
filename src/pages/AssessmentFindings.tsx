@@ -317,6 +317,32 @@ export default function AssessmentFindings() {
     [stockoutMonthly],
   )
 
+  // Monthly RUTF reconciliation data (IMAM vs Facility received/dispensed)
+  const monthlyRutfData = useMemo(() => {
+    const byMonth = new Map<string, { imamRec: number; facRec: number; imamDisp: number; facDisp: number; count: number }>()
+    for (const r of fmRecords) {
+      if (r.comparability !== 'comparable' && r.comparability !== 'facility_missing' && r.comparability !== 'imam_missing') continue
+      const existing = byMonth.get(r.month) ?? { imamRec: 0, facRec: 0, imamDisp: 0, facDisp: 0, count: 0 }
+      existing.imamRec += r.imamRutfRec ?? 0
+      existing.facRec += r.facRutfRec ?? 0
+      existing.imamDisp += r.imamRutfUtil ?? 0
+      existing.facDisp += r.facRutfDisp ?? 0
+      existing.count++
+      byMonth.set(r.month, existing)
+    }
+    return [...byMonth.entries()]
+      .filter(([, d]) => d.imamRec > 0 || d.facRec > 0 || d.imamDisp > 0 || d.facDisp > 0)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([month, d]) => ({
+        month: formatMonth(month),
+        rawMonth: month,
+        'IMAM Received': d.imamRec,
+        'Facility Received': d.facRec,
+        'IMAM Dispensed': d.imamDisp,
+        'Facility Dispensed': d.facDisp,
+      }))
+  }, [fmRecords])
+
   // Tolerance control bar
   const ControlBar = () => (
     <div className="flex flex-wrap items-center gap-3 mb-4 p-3 rounded-xl border border-blue-200 bg-pale-blue/50">
@@ -865,6 +891,32 @@ export default function AssessmentFindings() {
                 </ResponsiveContainer>
               ) : (
                 <p className="text-xs text-muted flex items-center justify-center h-full">No admissions data available</p>
+              )}
+            </div>
+          </SectionCard>
+
+          {/* Chart 7: Monthly RUTF Reconciliation */}
+          <SectionCard
+            title="Monthly RUTF Reconciliation: IMAM vs Facility Records"
+            subtitle="RUTF received and dispensed/utilised as reported by IMAM compared to facility stock records"
+          >
+            <div className="h-72">
+              {monthlyRutfData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={monthlyRutfData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                    <XAxis dataKey="month" tick={{ fontSize: 8 }} interval={1} angle={-45} textAnchor="end" height={50} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar dataKey="IMAM Received" fill="#3678B9" radius={[2, 2, 0, 0]} barSize={6} />
+                    <Bar dataKey="Facility Received" fill="#65A5DF" radius={[2, 2, 0, 0]} barSize={6} />
+                    <Bar dataKey="IMAM Dispensed" fill="#D97706" radius={[2, 2, 0, 0]} barSize={6} />
+                    <Bar dataKey="Facility Dispensed" fill="#F59E0B" radius={[2, 2, 0, 0]} barSize={6} />
+                    <Legend wrapperStyle={{ fontSize: 10 }} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="text-xs text-muted flex items-center justify-center h-full">No RUTF data available for the selected indicator</p>
               )}
             </div>
           </SectionCard>
