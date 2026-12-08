@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, type ReactNode } from 'react'
 import { StoreContext, defaultFilters, defaultSync, type Filters } from '.'
-import type { FacilityRecord, CaregiverRecord, SyncStatus, DataMode } from '@/types'
+import type { FacilityRecord, CaregiverRecord, SyncStatus, DataMode, SourceStatus } from '@/types'
 import { generateDevFacilities, generateDevCaregivers } from '@/data/devFixtures'
 import { fetchFacilities, fetchCaregivers } from '@/data/koboService'
 
@@ -28,6 +28,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         lastSync: new Date().toISOString(),
         connected: false,
         error: null,
+        sources: [],
       }))
       return
     }
@@ -35,35 +36,57 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setSyncStatus(prev => ({ ...prev, connected: true, error: null }))
 
     try {
-      const [fac, cg] = await Promise.all([fetchFacilities(), fetchCaregivers()])
-      setAllFacilities(fac)
-      setAllCaregivers(cg)
+      const [facResult, cgResult] = await Promise.all([
+        fetchFacilities(),
+        fetchCaregivers(),
+      ])
 
-      const awaitingSubmissions = fac.length === 0 && cg.length === 0
+      setAllFacilities(facResult.records)
+      setAllCaregivers(cgResult.records)
+
+      const allSources: SourceStatus[] = [
+        ...facResult.sources,
+        ...cgResult.sources,
+      ]
+
+      const connectedSources = allSources.filter(s => s.status === 'connected' || s.status === 'no_submissions')
+      const failedSources = allSources.filter(s => s.status === 'retrieval_failure' || s.status === 'auth_failure')
+      const notConfigured = allSources.filter(s => s.status === 'not_configured')
+
+      let error: string | null = null
+      if (facResult.records.length === 0 && cgResult.records.length === 0 && connectedSources.length > 0) {
+        error = 'KoboToolbox connected — Awaiting submissions'
+      } else if (failedSources.length > 0 && connectedSources.length > 0) {
+        const failedNames = failedSources.map(s => `${s.state} ${s.type}`).join(', ')
+        error = `Partial connection — failed: ${failedNames}`
+      } else if (failedSources.length > 0 && connectedSources.length === 0) {
+        const firstError = failedSources[0]?.error ?? 'Unknown error'
+        error = `KoboToolbox connection failed: ${firstError}`
+      } else if (notConfigured.length > 0 && connectedSources.length > 0) {
+        const unconfigured = notConfigured.map(s => `${s.state} ${s.type}`).join(', ')
+        error = `Not configured: ${unconfigured}`
+      }
+
+      const anyConnected = connectedSources.length > 0
+
       setSyncStatus(prev => ({
         ...prev,
-        facilityCount: fac.length,
-        caregiverCount: cg.length,
+        facilityCount: facResult.records.length,
+        caregiverCount: cgResult.records.length,
         lastSync: new Date().toISOString(),
-        connected: true,
-        error: awaitingSubmissions
-          ? 'KoboToolbox connected — Awaiting submissions'
-          : null,
+        connected: anyConnected,
+        error,
         dataMode: DATA_MODE,
+        sources: allSources,
       }))
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Failed to fetch data'
-      const is404 = errorMsg.includes('404')
-      const isAuth = errorMsg.includes('401') || errorMsg.includes('403')
       setSyncStatus(prev => ({
         ...prev,
         connected: false,
-        error: is404
-          ? 'Asset not found or inaccessible — check asset UIDs'
-          : isAuth
-            ? 'Authentication failure — check API token'
-            : `KoboToolbox connection failed: ${errorMsg}`,
+        error: `KoboToolbox connection failed: ${errorMsg}`,
         dataMode: DATA_MODE,
+        sources: [],
       }))
     }
   }, [])

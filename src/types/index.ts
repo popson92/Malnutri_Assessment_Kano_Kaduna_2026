@@ -53,6 +53,8 @@ export interface FacilityRecord {
   _uuid: string
   _submission_time: string
   _version: string
+  _sourceAsset: SourceAssetKey
+  _sourceRecordKey: string
   start: string
   end: string
   today: string
@@ -270,6 +272,8 @@ export interface CaregiverRecord {
   _uuid: string
   _submission_time: string
   _version: string
+  _sourceAsset: SourceAssetKey
+  _sourceRecordKey: string
   start: string
   end: string
 
@@ -360,6 +364,28 @@ export interface DataQualityIssue {
   status: 'new' | 'under_review' | 'resolved' | 'dismissed'
 }
 
+export type SourceAssetKey =
+  | 'kaduna_facility' | 'kaduna_caregiver'
+  | 'kano_facility' | 'kano_caregiver'
+
+export type SourceConnectionStatus =
+  | 'connected'
+  | 'no_submissions'
+  | 'auth_failure'
+  | 'retrieval_failure'
+  | 'not_configured'
+  | 'pending'
+
+export interface SourceStatus {
+  assetKey: SourceAssetKey
+  state: State
+  type: 'facility' | 'caregiver'
+  status: SourceConnectionStatus
+  submissions: number
+  lastSync: string | null
+  error: string | null
+}
+
 export interface SyncStatus {
   lastSync: string | null
   facilityCount: number
@@ -367,4 +393,5 @@ export interface SyncStatus {
   connected: boolean
   error: string | null
   dataMode: DataMode
+  sources: SourceStatus[]
 }
