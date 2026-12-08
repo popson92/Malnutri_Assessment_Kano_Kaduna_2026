@@ -210,11 +210,15 @@ export function generateDevFacilities(): FacilityRecord[] {
       const facCode = `${state.substring(0, 2).toUpperCase()}_${lga.koboCode}_${String(i + 1).padStart(3, '0')}`
       const visitDate = `2026-11-${String(rng(10, 25)).padStart(2, '0')}`
 
+      const curId = id++
+      const sourceAsset = state === 'kaduna' ? 'kaduna_facility' as const : 'kano_facility' as const
       facilities.push({
-        _id: id++,
+        _id: curId,
         _uuid: uuid(),
         _submission_time: `${visitDate}T${String(rng(8, 17)).padStart(2, '0')}:${String(rng(0, 59)).padStart(2, '0')}:00`,
         _version: '2026112602',
+        _sourceAsset: sourceAsset,
+        _sourceRecordKey: `${sourceAsset}:${curId}`,
         start: `${visitDate}T08:${String(rng(0, 59)).padStart(2, '0')}:00`,
         end: `${visitDate}T${String(rng(12, 17)).padStart(2, '0')}:${String(rng(0, 59)).padStart(2, '0')}:00`,
         today: visitDate,
@@ -379,11 +383,15 @@ export function generateDevCaregivers(): CaregiverRecord[] {
       const contact: ContactOutcome = pick(contacts)
       const consent: 'yes' | 'no' | null = contact === 'yes' ? (rand() > 0.05 ? 'yes' : 'no') : null
 
+      const cgId = id++
+      const cgSourceAsset = state === 'kaduna' ? 'kaduna_caregiver' as const : 'kano_caregiver' as const
       caregivers.push({
-        _id: id++,
+        _id: cgId,
         _uuid: uuid(),
         _submission_time: `2026-11-${String(rng(10, 25)).padStart(2, '0')}T${String(rng(8, 17)).padStart(2, '0')}:00:00`,
         _version: '2026112602',
+        _sourceAsset: cgSourceAsset,
+        _sourceRecordKey: `${cgSourceAsset}:${cgId}`,
         start: `2026-11-${String(rng(10, 25)).padStart(2, '0')}T09:00:00`,
         end: `2026-11-${String(rng(10, 25)).padStart(2, '0')}T09:${String(rng(15, 59)).padStart(2, '0')}:00`,
         a_date: `2026-11-${String(rng(10, 25)).padStart(2, '0')}`,

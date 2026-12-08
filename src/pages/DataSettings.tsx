@@ -8,9 +8,19 @@ import { FACILITY_MASTER } from '@/data/facilityMaster'
 import { PRELOAD_RECORD_COUNT } from '@/data/monthlyPreload'
 import { getAssignedTeams } from '@/data/teamRoster'
 import { completedFacilities } from '@/analytics/indicators'
+import type { SourceConnectionStatus } from '@/types'
+
+const STATUS_DISPLAY: Record<SourceConnectionStatus, { label: string; color: string }> = {
+  connected: { label: 'Connected', color: '#059669' },
+  no_submissions: { label: 'No submissions', color: '#D97706' },
+  auth_failure: { label: 'Auth failure', color: '#DC2626' },
+  retrieval_failure: { label: 'Retrieval failed', color: '#DC2626' },
+  not_configured: { label: 'Not configured', color: '#94A3B8' },
+  pending: { label: 'Pending', color: '#94A3B8' },
+}
 
 export default function DataSettings() {
-  const { facilities } = useStore()
+  const { facilities, syncStatus } = useStore()
   const assignedTeams = getAssignedTeams()
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
@@ -22,6 +32,54 @@ export default function DataSettings() {
   return (
     <div>
       <PageHeader title="Data & Settings" description="Reference datasets, sampling parameters and system configuration" />
+
+      {syncStatus.sources.length > 0 && (
+        <div className="mb-6">
+          <SectionCard title="KoboToolbox Data Sources" subtitle="Connection status for all assessment and caregiver data sources">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-left text-muted">
+                    <th className="pb-2 pr-3">State</th>
+                    <th className="pb-2 pr-3">Questionnaire</th>
+                    <th className="pb-2 pr-3">Status</th>
+                    <th className="pb-2 pr-3 text-right">Submissions</th>
+                    <th className="pb-2 pr-3">Last Sync</th>
+                    <th className="pb-2">Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {syncStatus.sources.map(src => {
+                    const display = STATUS_DISPLAY[src.status]
+                    return (
+                      <tr key={src.assetKey} className="border-b border-border/50">
+                        <td className="py-2 pr-3 capitalize font-medium">{src.state}</td>
+                        <td className="py-2 pr-3 capitalize">{src.type === 'facility' ? 'Facility Assessment' : 'Caregiver Verification'}</td>
+                        <td className="py-2 pr-3">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: display.color }} />
+                            <span style={{ color: display.color }} className="font-medium">{display.label}</span>
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{src.submissions > 0 ? src.submissions : '—'}</td>
+                        <td className="py-2 pr-3 text-muted">
+                          {src.lastSync ? new Date(src.lastSync).toLocaleTimeString() : '—'}
+                        </td>
+                        <td className="py-2 text-muted max-w-[200px] truncate">{src.error ?? '—'}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex gap-4 text-[10px] text-muted">
+              <span>Total Facilities: <strong className="text-ink">{syncStatus.facilityCount}</strong></span>
+              <span>Total Caregivers: <strong className="text-ink">{syncStatus.caregiverCount}</strong></span>
+              <span>By State: Kaduna <strong className="text-ink">{facilities.filter(f => f.a_state === 'kaduna').length}</strong> / Kano <strong className="text-ink">{facilities.filter(f => f.a_state === 'kano').length}</strong></span>
+            </div>
+          </SectionCard>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <SectionCard title="Reference Datasets">

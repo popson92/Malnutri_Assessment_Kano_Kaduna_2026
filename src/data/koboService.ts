@@ -1,6 +1,7 @@
 import type {
   FacilityRecord, CaregiverRecord, MonthlyRecord,
   PatientRecord, StockCardRecord, PartnerRecord,
+  SourceAssetKey, SourceStatus, State,
 } from '@/types'
 import { CAREGIVER_SENSITIVE_FIELDS } from '@/config/fieldMappings'
 
@@ -10,6 +11,11 @@ interface KoboResponse {
   count: number
   next: string | null
   results: Record<string, unknown>[]
+}
+
+export interface MultiSourceResult<T> {
+  records: T[]
+  sources: SourceStatus[]
 }
 
 function num(v: unknown): number | null {
@@ -27,6 +33,10 @@ function strArr(v: unknown): string[] {
   const s = str(v)
   return s ? s.split(' ').filter(Boolean) : []
 }
+
+// ---------------------------------------------------------------------------
+// Field mappers (shared across both states' V7 questionnaires)
+// ---------------------------------------------------------------------------
 
 function mapMonthly(raw: Record<string, unknown>): MonthlyRecord {
   const g = (key: string) => raw[`c/c_month/${key}`]
@@ -125,7 +135,11 @@ function mapPartner(raw: Record<string, unknown>): PartnerRecord {
   }
 }
 
-function mapFacility(raw: Record<string, unknown>): FacilityRecord {
+function mapFacility(
+  raw: Record<string, unknown>,
+  sourceAsset: SourceAssetKey,
+  expectedState: State,
+): FacilityRecord {
   const monthlyArr = (raw['c/c_month'] ?? []) as Record<string, unknown>[]
   const monthlyData = monthlyArr.map(mapMonthly)
 
@@ -138,15 +152,22 @@ function mapFacility(raw: Record<string, unknown>): FacilityRecord {
   const partnerArr = (raw['b/b_more/b_ptn'] ?? []) as Record<string, unknown>[]
   const partners = partnerArr.map(mapPartner)
 
-  const state = str(raw['a/a_state']).toLowerCase() as 'kano' | 'kaduna'
+  const submittedState = str(raw['a/a_state']).toLowerCase() as State
+  // Use submitted state if present, fall back to expected state from config
+  const state = submittedState || expectedState
   const hmech = raw['h/h_mech']
   const mechArr = Array.isArray(hmech) ? hmech as string[] : str(hmech).split(' ').filter(Boolean)
 
+  const id = Number(raw._id) || 0
+  const uuid = str(raw._uuid)
+
   return {
-    _id: Number(raw._id) || 0,
-    _uuid: str(raw._uuid),
+    _id: id,
+    _uuid: uuid,
     _submission_time: str(raw._submission_time),
     _version: str(raw.__version__ ?? raw._version),
+    _sourceAsset: sourceAsset,
+    _sourceRecordKey: `${sourceAsset}:${id}`,
     start: str(raw.start),
     end: str(raw.end),
     today: str(raw.today),
@@ -297,15 +318,24 @@ function stripSensitiveFields(record: Record<string, unknown>): Record<string, u
   return cleaned
 }
 
-function mapCaregiver(raw: Record<string, unknown>): CaregiverRecord {
+function mapCaregiver(
+  raw: Record<string, unknown>,
+  sourceAsset: SourceAssetKey,
+  expectedState: State,
+): CaregiverRecord {
   const safe = stripSensitiveFields(raw)
-  const state = str(safe['a/a_state']).toLowerCase() as 'kano' | 'kaduna'
+  const submittedState = str(safe['a/a_state']).toLowerCase() as State
+  const state = submittedState || expectedState
+
+  const id = Number(safe._id) || 0
 
   return {
-    _id: Number(safe._id) || 0,
+    _id: id,
     _uuid: str(safe._uuid),
     _submission_time: str(safe._submission_time),
     _version: str(safe.__version__ ?? safe._version),
+    _sourceAsset: sourceAsset,
+    _sourceRecordKey: `${sourceAsset}:${id}`,
     start: str(safe.start),
     end: str(safe.end),
     a_date: str(safe['a/a_date']),
@@ -349,18 +379,24 @@ function mapCaregiver(raw: Record<string, unknown>): CaregiverRecord {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Paginated fetch for a single asset
+// ---------------------------------------------------------------------------
+
 const PAGE_SIZE: Record<string, number> = {
   facility: 30,
   caregiver: 200,
 }
 
-async function fetchAll(asset: 'facility' | 'caregiver'): Promise<Record<string, unknown>[]> {
+async function fetchAssetPages(assetKey: SourceAssetKey): Promise<{ raw: Record<string, unknown>[]; count: number }> {
+  const type = assetKey.includes('facility') ? 'facility' : 'caregiver'
+  const limit = PAGE_SIZE[type] ?? 100
   const all: Record<string, unknown>[] = []
   let start = 0
-  const limit = PAGE_SIZE[asset] ?? 100
+  let totalCount = 0
 
   while (true) {
-    const res = await fetch(`${PROXY_URL}?asset=${asset}&limit=${limit}&start=${start}`)
+    const res = await fetch(`${PROXY_URL}?asset=${assetKey}&limit=${limit}&start=${start}`)
     if (!res.ok) {
       let detail = `${res.status}`
       try {
@@ -370,20 +406,126 @@ async function fetchAll(asset: 'facility' | 'caregiver'): Promise<Record<string,
       throw new Error(detail)
     }
     const data: KoboResponse = await res.json()
+    totalCount = data.count
     all.push(...data.results)
     if (!data.next || data.results.length < limit) break
     start += limit
   }
 
-  return all
+  return { raw: all, count: totalCount }
 }
 
-export async function fetchFacilities(): Promise<FacilityRecord[]> {
-  const raw = await fetchAll('facility')
-  return raw.map(mapFacility)
+// ---------------------------------------------------------------------------
+// Source-level fetch with status tracking
+// ---------------------------------------------------------------------------
+
+interface SourceFetchResult<T> {
+  records: T[]
+  source: SourceStatus
 }
 
-export async function fetchCaregivers(): Promise<CaregiverRecord[]> {
-  const raw = await fetchAll('caregiver')
-  return raw.map(mapCaregiver)
+const SOURCE_CONFIG: { key: SourceAssetKey; state: State; type: 'facility' | 'caregiver' }[] = [
+  { key: 'kaduna_facility', state: 'kaduna', type: 'facility' },
+  { key: 'kaduna_caregiver', state: 'kaduna', type: 'caregiver' },
+  { key: 'kano_facility', state: 'kano', type: 'facility' },
+  { key: 'kano_caregiver', state: 'kano', type: 'caregiver' },
+]
+
+function makeSourceStatus(key: SourceAssetKey): SourceStatus {
+  const cfg = SOURCE_CONFIG.find(c => c.key === key)!
+  return {
+    assetKey: key,
+    state: cfg.state,
+    type: cfg.type,
+    status: 'pending',
+    submissions: 0,
+    lastSync: null,
+    error: null,
+  }
+}
+
+async function fetchSourceFacilities(
+  assetKey: SourceAssetKey,
+  expectedState: State,
+): Promise<SourceFetchResult<FacilityRecord>> {
+  const status = makeSourceStatus(assetKey)
+  try {
+    const { raw, count } = await fetchAssetPages(assetKey)
+    const records = raw.map(r => mapFacility(r, assetKey, expectedState))
+    status.status = records.length > 0 ? 'connected' : 'no_submissions'
+    status.submissions = count
+    status.lastSync = new Date().toISOString()
+    return { records, source: status }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error'
+    const isAuth = msg.includes('401') || msg.includes('403')
+    const isNotConfigured = msg.includes('not configured') || msg.includes('503')
+    status.status = isNotConfigured ? 'not_configured' : isAuth ? 'auth_failure' : 'retrieval_failure'
+    status.error = msg
+    return { records: [], source: status }
+  }
+}
+
+async function fetchSourceCaregivers(
+  assetKey: SourceAssetKey,
+  expectedState: State,
+): Promise<SourceFetchResult<CaregiverRecord>> {
+  const status = makeSourceStatus(assetKey)
+  try {
+    const { raw, count } = await fetchAssetPages(assetKey)
+    const records = raw.map(r => mapCaregiver(r, assetKey, expectedState))
+    status.status = records.length > 0 ? 'connected' : 'no_submissions'
+    status.submissions = count
+    status.lastSync = new Date().toISOString()
+    return { records, source: status }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unknown error'
+    const isAuth = msg.includes('401') || msg.includes('403')
+    const isNotConfigured = msg.includes('not configured') || msg.includes('503')
+    status.status = isNotConfigured ? 'not_configured' : isAuth ? 'auth_failure' : 'retrieval_failure'
+    status.error = msg
+    return { records: [], source: status }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Combined multi-source fetch
+// ---------------------------------------------------------------------------
+
+export async function fetchFacilities(): Promise<MultiSourceResult<FacilityRecord>> {
+  const [kaduna, kano] = await Promise.allSettled([
+    fetchSourceFacilities('kaduna_facility', 'kaduna'),
+    fetchSourceFacilities('kano_facility', 'kano'),
+  ])
+
+  const kadunaResult = kaduna.status === 'fulfilled'
+    ? kaduna.value
+    : { records: [], source: { ...makeSourceStatus('kaduna_facility'), status: 'retrieval_failure' as const, error: 'Unexpected fetch failure' } }
+  const kanoResult = kano.status === 'fulfilled'
+    ? kano.value
+    : { records: [], source: { ...makeSourceStatus('kano_facility'), status: 'retrieval_failure' as const, error: 'Unexpected fetch failure' } }
+
+  return {
+    records: [...kadunaResult.records, ...kanoResult.records],
+    sources: [kadunaResult.source, kanoResult.source],
+  }
+}
+
+export async function fetchCaregivers(): Promise<MultiSourceResult<CaregiverRecord>> {
+  const [kaduna, kano] = await Promise.allSettled([
+    fetchSourceCaregivers('kaduna_caregiver', 'kaduna'),
+    fetchSourceCaregivers('kano_caregiver', 'kano'),
+  ])
+
+  const kadunaResult = kaduna.status === 'fulfilled'
+    ? kaduna.value
+    : { records: [], source: { ...makeSourceStatus('kaduna_caregiver'), status: 'retrieval_failure' as const, error: 'Unexpected fetch failure' } }
+  const kanoResult = kano.status === 'fulfilled'
+    ? kano.value
+    : { records: [], source: { ...makeSourceStatus('kano_caregiver'), status: 'retrieval_failure' as const, error: 'Unexpected fetch failure' } }
+
+  return {
+    records: [...kadunaResult.records, ...kanoResult.records],
+    sources: [kadunaResult.source, kanoResult.source],
+  }
 }

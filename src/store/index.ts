@@ -42,6 +42,7 @@ const defaultSync: SyncStatus = {
   connected: false,
   error: null,
   dataMode: 'development',
+  sources: [],
 }
 
 export const StoreContext = createContext<StoreState>({
