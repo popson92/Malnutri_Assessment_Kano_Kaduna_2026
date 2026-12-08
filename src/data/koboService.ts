@@ -356,7 +356,14 @@ async function fetchAll(asset: 'facility' | 'caregiver'): Promise<Record<string,
 
   while (true) {
     const res = await fetch(`${PROXY_URL}?asset=${asset}&limit=${limit}&start=${start}`)
-    if (!res.ok) throw new Error(`Proxy returned ${res.status}`)
+    if (!res.ok) {
+      let detail = `${res.status}`
+      try {
+        const body = await res.json()
+        if (body?.error) detail = body.error
+      } catch { /* ignore parse errors */ }
+      throw new Error(detail)
+    }
     const data: KoboResponse = await res.json()
     all.push(...data.results)
     if (!data.next || data.results.length < limit) break

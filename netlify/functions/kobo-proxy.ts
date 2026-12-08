@@ -59,9 +59,15 @@ const handler: Handler = async (event: HandlerEvent) => {
   const url = `${KOBO_BASE_URL}/api/v2/assets/${uid}/data.json?format=json&limit=${limit}&start=${start}`
 
   try {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 25000)
+
     const res = await fetch(url, {
       headers: { Authorization: `Token ${KOBO_API_TOKEN}` },
+      signal: controller.signal,
     })
+
+    clearTimeout(timeout)
 
     if (!res.ok) {
       return json(res.status, { error: `KoboToolbox API returned ${res.status}` })
@@ -80,7 +86,13 @@ const handler: Handler = async (event: HandlerEvent) => {
       results,
     })
   } catch (err) {
-    return json(502, { error: 'Failed to reach KoboToolbox API' })
+    const message = err instanceof Error ? err.message : 'Unknown error'
+    const isTimeout = message.includes('abort') || message.includes('timeout')
+    return json(502, {
+      error: isTimeout
+        ? 'KoboToolbox API request timed out (25s) — the server may be under heavy load'
+        : `Failed to reach KoboToolbox API: ${message}`,
+    })
   }
 }
 
