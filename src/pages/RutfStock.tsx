@@ -12,18 +12,32 @@ import {
   stockCardHeadlineIndicators, coverageByMonth, analyzeFacilityCoverage,
   analyzeStockCard, matchCardToAdmissions, type CardAnalysis, type FacilityCoverage,
 } from '@/analytics/stockCardAnalytics'
+import {
+  buildFacilityMonthRecords, buildFacilitySummaries, buildMonthlyAggregates,
+  computeReconciliationKPIs, computeBandDistribution, buildStockoutMonthlyAggregates,
+  formatMonth, formatPct, formatRatio,
+  SIMPLIFIED_BAND_COLORS, SIMPLIFIED_BAND_LABELS,
+  type SimplifiedBand,
+} from '@/analytics/facilityReconciliationAnalytics'
 import { getLgaLabel } from '@/config/geo'
 import { REFERENCE_MONTHS, DEFAULT_PARAMS } from '@/config/fieldMappings'
 import type { FacilityRecord } from '@/types'
 import { X } from 'lucide-react'
 
-type TabKey = 'overview' | 'stockCards' | 'stockouts' | 'plausibility'
+type TabKey = 'overview' | 'stockCards' | 'stockouts' | 'plausibility' | 'imamComparison'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'overview', label: 'Commodity Overview' },
   { key: 'stockCards', label: 'Stock-card Analysis' },
   { key: 'stockouts', label: 'Stockout Trends' },
   { key: 'plausibility', label: 'Treatment Plausibility' },
+  { key: 'imamComparison', label: 'IMAM vs Facility' },
+]
+
+type RutfIndicatorKey = 'rutf_received' | 'rutf_dispensed'
+const RUTF_INDICATOR_OPTIONS: { key: RutfIndicatorKey; label: string }[] = [
+  { key: 'rutf_received', label: 'RUTF Received' },
+  { key: 'rutf_dispensed', label: 'RUTF Dispensed/Utilised' },
 ]
 
 const RECON_COLORS: Record<string, string> = {
@@ -85,6 +99,9 @@ export default function RutfStock() {
   const [cardPage, setCardPage] = useState(0)
   const [selectedCard, setSelectedCard] = useState<{ card: CardAnalysis; facility: FacilityRecord } | null>(null)
   const [timelineFacility, setTimelineFacility] = useState<string | null>(null)
+  const [rutfIndicator, setRutfIndicator] = useState<RutfIndicatorKey>('rutf_received')
+  const [rutfSortCol, setRutfSortCol] = useState<'agreement' | 'ratio' | 'discrepancy' | 'months'>('agreement')
+  const [rutfSortAsc, setRutfSortAsc] = useState(false)
   const cardPageSize = 25
 
   const completed = useMemo(() => completedFacilities(facilities), [facilities])
@@ -209,6 +226,48 @@ export default function RutfStock() {
     () => timelineFac ? timelineFac.stockCards.map(c => analyzeStockCard(c, timelineFac)) : [],
     [timelineFac],
   )
+
+  // IMAM vs Facility comparison data for RUTF indicators
+  const rutfRecords = useMemo(
+    () => buildFacilityMonthRecords(facilities, rutfIndicator, tol),
+    [facilities, rutfIndicator, tol],
+  )
+  const rutfSummaries = useMemo(
+    () => buildFacilitySummaries(facilities, rutfIndicator, tol),
+    [facilities, rutfIndicator, tol],
+  )
+  const rutfMonthly = useMemo(
+    () => buildMonthlyAggregates(rutfRecords, tol),
+    [rutfRecords, tol],
+  )
+  const rutfStockoutMonthly = useMemo(
+    () => buildStockoutMonthlyAggregates(rutfRecords),
+    [rutfRecords],
+  )
+  const rutfKpis = useMemo(
+    () => computeReconciliationKPIs(rutfSummaries, rutfStockoutMonthly, tol),
+    [rutfSummaries, rutfStockoutMonthly, tol],
+  )
+  const rutfBandDist = useMemo(
+    () => computeBandDistribution(rutfRecords, 'simplified'),
+    [rutfRecords],
+  )
+  const rutfIndicatorLabel = RUTF_INDICATOR_OPTIONS.find(o => o.key === rutfIndicator)?.label ?? rutfIndicator
+
+  const sortedRutfSummaries = useMemo(() => {
+    const assessed = rutfSummaries.filter(s => s.assessmentStatus === 'completed' && s.comparableMonths > 0)
+    return [...assessed].sort((a, b) => {
+      let va: number, vb: number
+      switch (rutfSortCol) {
+        case 'agreement': va = a.overallAgreementPct ?? -1; vb = b.overallAgreementPct ?? -1; break
+        case 'ratio': va = a.overallVerificationRatio ?? -1; vb = b.overallVerificationRatio ?? -1; break
+        case 'discrepancy': va = Math.abs(a.overallSignedDiscrepancy); vb = Math.abs(b.overallSignedDiscrepancy); break
+        case 'months': va = a.comparableMonths; vb = b.comparableMonths; break
+        default: va = 0; vb = 0
+      }
+      return rutfSortAsc ? va - vb : vb - va
+    })
+  }, [rutfSummaries, rutfSortCol, rutfSortAsc])
 
   return (
     <div>
@@ -661,6 +720,184 @@ export default function RutfStock() {
                   </tbody>
                 </table>
               </div>
+            </SectionCard>
+          </div>
+        </>
+      )}
+
+      {activeTab === 'imamComparison' && (
+        <>
+          <div className="mb-4 flex items-center gap-3">
+            <label className="text-xs font-medium text-muted">Indicator:</label>
+            <select
+              value={rutfIndicator}
+              onChange={e => setRutfIndicator(e.target.value as RutfIndicatorKey)}
+              className="rounded-lg border border-border px-3 py-1.5 text-xs bg-white"
+            >
+              {RUTF_INDICATOR_OPTIONS.map(o => (
+                <option key={o.key} value={o.key}>{o.label}</option>
+              ))}
+            </select>
+            <span className="text-[10px] text-muted">Tolerance: ±{tolPct}</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+            <KpiCard title="Comparable Facilities" value={rutfKpis.comparableFacilities} subtitle={`of ${completed.length} assessed`} />
+            <KpiCard title="Matched Facility-Months" value={rutfKpis.matchedFacilityMonths} />
+            <KpiCard title="Verification Ratio" value={formatRatio(rutfKpis.overallVerificationRatio)} subtitle={rutfIndicatorLabel} />
+            <KpiCard title={`Facilities ±${tolPct} of IMAM`} value={formatPct(rutfKpis.pctFacilitiesWithinTolerance)} subtitle="IMAM-relative tolerance" color={rutfKpis.pctFacilitiesWithinTolerance != null && rutfKpis.pctFacilitiesWithinTolerance >= 70 ? 'success' : 'warning'} />
+            <KpiCard title="Signed Discrepancy" value={rutfKpis.signedDiscrepancy.toLocaleString()} subtitle={`${rutfKpis.signedDiscrepancy >= 0 ? 'Facility higher' : 'IMAM higher'}`} color={Math.abs(rutfKpis.signedDiscrepancy) > 0 ? 'warning' : 'default'} />
+          </div>
+
+          <div className="mt-3 rounded-lg border border-accent/40 bg-pale px-4 py-2 text-xs text-ink">
+            {rutfKpis.comparableFacilities > 0
+              ? `${formatPct(rutfKpis.pctFacilitiesWithinTolerance)} of comparable facilities recorded ${rutfIndicatorLabel.toLowerCase()} within ±${tolPct} of IMAM figures. The aggregate signed discrepancy across matched observations is ${rutfKpis.signedDiscrepancy >= 0 ? '+' : ''}${rutfKpis.signedDiscrepancy.toLocaleString()} (${rutfKpis.signedDiscrepancy >= 0 ? 'facility higher than' : 'facility lower than'} IMAM). Only facility-months where both IMAM and facility values are available are compared.`
+              : 'No comparable facility-months available for this indicator.'}
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <SectionCard title={`Monthly ${rutfIndicatorLabel}: IMAM vs Facility`} subtitle={`Side-by-side comparison · ${rutfKpis.matchedFacilityMonths} matched facility-months`}>
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={rutfMonthly.filter(m => m.matchedRecords > 0)}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                    <XAxis dataKey="month" tickFormatter={formatMonth} tick={{ fontSize: 8 }} interval={1} angle={-45} textAnchor="end" height={50} />
+                    <YAxis tick={{ fontSize: 10 }} tickFormatter={(v: number) => v >= 1000 ? `${(v/1000).toFixed(0)}k` : String(v)} />
+                    <Tooltip content={({ active, payload, label }) => {
+                      if (!active || !payload?.length) return null
+                      const d = payload[0]?.payload as (typeof rutfMonthly)[0]
+                      return (
+                        <div className="bg-white border border-border rounded-lg shadow-sm p-2.5 text-xs">
+                          <p className="font-medium">{formatMonth(label as string)}</p>
+                          <p>IMAM: <strong>{d.totalImam.toLocaleString()}</strong></p>
+                          <p>Facility: <strong>{d.totalFacility.toLocaleString()}</strong></p>
+                          <p>Discrepancy: <strong>{d.signedDiscrepancy >= 0 ? '+' : ''}{d.signedDiscrepancy.toLocaleString()}</strong></p>
+                          <p>Ratio: <strong>{formatRatio(d.verificationRatio)}</strong></p>
+                          <p className="text-muted">{d.contributingFacilities} facilities, {d.matchedRecords} records</p>
+                        </div>
+                      )
+                    }} />
+                    <Bar dataKey="totalImam" fill="#3678B9" name="IMAM" radius={[2, 2, 0, 0]} />
+                    <Bar dataKey="totalFacility" fill="#65A5DF" name="Facility" radius={[2, 2, 0, 0]} />
+                    <Legend />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </SectionCard>
+
+            <SectionCard title="Agreement Distribution" subtitle={`Facility-month level · ${rutfIndicatorLabel}`}>
+              <div className="h-72 flex flex-col justify-center gap-2 px-2">
+                {rutfBandDist.filter(d => d.count > 0).map(d => {
+                  const maxCount = Math.max(...rutfBandDist.map(b => b.count), 1)
+                  return (
+                    <div key={d.band} className="flex items-center gap-2">
+                      <span className="w-36 text-xs text-right truncate">{d.label}</span>
+                      <div className="flex-1 h-6 bg-slate-50 rounded relative overflow-hidden">
+                        <div className="h-full rounded" style={{ width: `${(d.count / maxCount) * 100}%`, backgroundColor: d.color }} />
+                      </div>
+                      <span className="w-16 text-xs text-right tabular-nums">{d.count} ({d.pct.toFixed(0)}%)</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </SectionCard>
+          </div>
+
+          <div className="mt-6">
+            <SectionCard title={`Monthly Verification Ratio Trend`} subtitle={`${rutfIndicatorLabel}: Facility ÷ IMAM — values near 1.0 indicate close alignment`}>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={rutfMonthly.filter(m => m.verificationRatio != null && m.matchedRecords > 0)}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                    <XAxis dataKey="month" tickFormatter={formatMonth} tick={{ fontSize: 8 }} interval={1} angle={-45} textAnchor="end" height={50} />
+                    <YAxis tick={{ fontSize: 10 }} domain={[0, 'auto']} />
+                    <Tooltip content={({ active, payload, label }) => {
+                      if (!active || !payload?.length) return null
+                      const d = payload[0]?.payload as (typeof rutfMonthly)[0]
+                      return (
+                        <div className="bg-white border border-border rounded-lg shadow-sm p-2.5 text-xs">
+                          <p className="font-medium">{formatMonth(label as string)}</p>
+                          <p>Ratio: <strong>{formatRatio(d.verificationRatio)}</strong></p>
+                          <p>Agreement: <strong>{formatPct(d.agreementPct)}</strong></p>
+                          <p className="text-muted">{d.contributingFacilities} facilities</p>
+                        </div>
+                      )
+                    }} />
+                    <ReferenceLine y={1} stroke="#94A3B8" strokeDasharray="5 5" strokeWidth={1} />
+                    <ReferenceLine y={1 + tol} stroke="#D97706" strokeDasharray="3 3" strokeWidth={0.8} />
+                    <ReferenceLine y={1 - tol} stroke="#D97706" strokeDasharray="3 3" strokeWidth={0.8} />
+                    <Line type="monotone" dataKey="verificationRatio" stroke="#3678B9" strokeWidth={2} dot={{ r: 3 }} name="Verification Ratio" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="flex gap-4 mt-2 text-[10px] text-muted">
+                <span>— Dashed grey: perfect alignment (1.0)</span>
+                <span>— Dashed amber: ±{tolPct} tolerance band</span>
+              </div>
+            </SectionCard>
+          </div>
+
+          <div className="mt-6">
+            <SectionCard title={`Facility-Level ${rutfIndicatorLabel} Comparison`} subtitle={`${sortedRutfSummaries.length} comparable facilities · only months with both sources available`}>
+              <div className="overflow-x-auto max-h-[500px]">
+                <table className="w-full text-xs whitespace-nowrap">
+                  <thead className="sticky top-0 bg-white z-10">
+                    <tr className="border-b text-left text-muted">
+                      <th className="pb-2 pr-3">Facility</th>
+                      <th className="pb-2 pr-3">State</th>
+                      <th className="pb-2 pr-3">LGA</th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => { setRutfSortCol('months'); setRutfSortAsc(rutfSortCol === 'months' ? !rutfSortAsc : false) }}>
+                        Months {rutfSortCol === 'months' ? (rutfSortAsc ? '↑' : '↓') : ''}
+                      </th>
+                      <th className="pb-2 pr-3 text-right">IMAM</th>
+                      <th className="pb-2 pr-3 text-right">Facility</th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => { setRutfSortCol('agreement'); setRutfSortAsc(rutfSortCol === 'agreement' ? !rutfSortAsc : false) }}>
+                        Agreement {rutfSortCol === 'agreement' ? (rutfSortAsc ? '↑' : '↓') : ''}
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => { setRutfSortCol('ratio'); setRutfSortAsc(rutfSortCol === 'ratio' ? !rutfSortAsc : false) }}>
+                        Ratio {rutfSortCol === 'ratio' ? (rutfSortAsc ? '↑' : '↓') : ''}
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => { setRutfSortCol('discrepancy'); setRutfSortAsc(rutfSortCol === 'discrepancy' ? !rutfSortAsc : false) }}>
+                        Discrepancy {rutfSortCol === 'discrepancy' ? (rutfSortAsc ? '↑' : '↓') : ''}
+                      </th>
+                      <th className="pb-2">Band</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedRutfSummaries.slice(0, 100).map(s => (
+                      <tr key={s.facilityCode} className="border-b border-border/30 hover:bg-pale/50">
+                        <td className="py-1.5 pr-3 font-medium max-w-[160px] truncate">{s.facilityName}</td>
+                        <td className="py-1.5 pr-3 capitalize">{s.state}</td>
+                        <td className="py-1.5 pr-3">{getLgaLabel(s.lga)}</td>
+                        <td className="py-1.5 pr-3 text-right">{s.comparableMonths}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{s.totalImam.toLocaleString()}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{s.totalFacility.toLocaleString()}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums" style={{ color: SIMPLIFIED_BAND_COLORS[s.overallSimplifiedBand] }}>
+                          {formatPct(s.overallAgreementPct)}
+                        </td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{formatRatio(s.overallVerificationRatio)}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums font-medium">
+                          <span className={s.overallSignedDiscrepancy !== 0 ? (s.overallSignedDiscrepancy > 0 ? 'text-amber-600' : 'text-danger') : ''}>
+                            {s.overallSignedDiscrepancy >= 0 ? '+' : ''}{s.overallSignedDiscrepancy.toLocaleString()}
+                          </span>
+                        </td>
+                        <td className="py-1.5">
+                          <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{ backgroundColor: SIMPLIFIED_BAND_COLORS[s.overallSimplifiedBand] + '20', color: SIMPLIFIED_BAND_COLORS[s.overallSimplifiedBand] }}>
+                            {SIMPLIFIED_BAND_LABELS[s.overallSimplifiedBand]}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {sortedRutfSummaries.length > 100 && (
+                <p className="text-[10px] text-muted mt-2">Showing 100 of {sortedRutfSummaries.length} comparable facilities</p>
+              )}
+              <p className="text-[10px] text-muted mt-2">
+                Only facility-months where both IMAM and facility values are available are included. Missing values are not treated as zero.
+              </p>
             </SectionCard>
           </div>
         </>
