@@ -53,7 +53,7 @@ const handler: Handler = async (event: HandlerEvent) => {
   const uid = asset === 'facility' ? KOBO_FACILITY_ASSET_UID : KOBO_CAREGIVER_ASSET_UID
   if (!uid) return json(503, { error: `${asset} asset UID not configured` })
 
-  const limit = Math.min(Number(event.queryStringParameters?.limit) || 3000, 10000)
+  const limit = Math.min(Number(event.queryStringParameters?.limit) || 200, 500)
   const start = Number(event.queryStringParameters?.start) || 0
 
   const url = `${KOBO_BASE_URL}/api/v2/assets/${uid}/data.json?format=json&limit=${limit}&start=${start}`

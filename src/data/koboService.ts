@@ -349,10 +349,15 @@ function mapCaregiver(raw: Record<string, unknown>): CaregiverRecord {
   }
 }
 
+const PAGE_SIZE: Record<string, number> = {
+  facility: 30,
+  caregiver: 200,
+}
+
 async function fetchAll(asset: 'facility' | 'caregiver'): Promise<Record<string, unknown>[]> {
   const all: Record<string, unknown>[] = []
   let start = 0
-  const limit = 3000
+  const limit = PAGE_SIZE[asset] ?? 100
 
   while (true) {
     const res = await fetch(`${PROXY_URL}?asset=${asset}&limit=${limit}&start=${start}`)
