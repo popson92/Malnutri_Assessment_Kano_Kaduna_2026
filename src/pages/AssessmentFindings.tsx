@@ -685,95 +685,10 @@ export default function AssessmentFindings() {
             </SectionCard>
           </div>
 
-          {/* Chart 3: Monthly Agreement Trend */}
-          <SectionCard
-            title="Monthly Distribution of Facility Reporting Agreement"
-            subtitle={`100% stacked · ${bandMode === 'simplified' ? '3-band' : '5-band'} classification`}
-          >
-            <div className="h-72">
-              {monthlyAgreementTrend.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={monthlyAgreementTrend} stackOffset="expand">
-                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                    <XAxis dataKey="month" tick={{ fontSize: 8 }} interval={1} angle={-45} textAnchor="end" height={50} />
-                    <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v * 100).toFixed(0)}%`} />
-                    <Tooltip content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null
-                      const d = payload[0].payload
-                      return (
-                        <div className="rounded-lg border border-border/80 bg-white px-3 py-2 shadow-lg text-xs max-w-72">
-                          <p className="font-semibold mb-1">{d.month}</p>
-                          <p className="text-[10px] text-muted mb-1">{d.total} comparable records</p>
-                          <div className="space-y-0.5">
-                            <div className="flex justify-between gap-3">
-                              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#059669]" />High</span>
-                              <span className="font-medium tabular-nums">{d.high} ({d.highPct.toFixed(0)}%)</span>
-                            </div>
-                            <div className="flex justify-between gap-3">
-                              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#D97706]" />Moderate</span>
-                              <span className="font-medium tabular-nums">{d.moderate} ({d.moderatePct.toFixed(0)}%)</span>
-                            </div>
-                            <div className="flex justify-between gap-3">
-                              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#DC2626]" />Major</span>
-                              <span className="font-medium tabular-nums">{(d.substantial ?? 0) + (d.major ?? 0) + (d.very_large ?? 0) || d.major || 0} ({d.majorPct.toFixed(0)}%)</span>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    }} />
-                    <Bar dataKey="high" stackId="a" fill="#059669" name="High agreement"
-                      label={({ x, y, width, height, value }: { x: number; y: number; width: number; height: number; value: number }) => {
-                        if (height < 14 || !value) return <text />
-                        return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={8} fontWeight={600} fill="#fff">{value}</text>
-                      }}
-                    />
-                    <Bar dataKey="moderate" stackId="a" fill="#D97706" name="Moderate"
-                      label={({ x, y, width, height, value }: { x: number; y: number; width: number; height: number; value: number }) => {
-                        if (height < 14 || !value) return <text />
-                        return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={8} fontWeight={600} fill="#fff">{value}</text>
-                      }}
-                    />
-                    {bandMode === 'detailed' ? (
-                      <>
-                        <Bar dataKey="substantial" stackId="a" fill="#F97316" name="Substantial" />
-                        <Bar dataKey="major" stackId="a" fill="#DC2626" name="Major" />
-                        <Bar dataKey="very_large" stackId="a" fill="#991B1B" name="Very large" />
-                      </>
-                    ) : (
-                      <Bar dataKey="major" stackId="a" fill="#DC2626" name="Major discrepancy"
-                        label={({ x, y, width, height, value }: { x: number; y: number; width: number; height: number; value: number }) => {
-                          if (height < 14 || !value) return <text />
-                          return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={8} fontWeight={600} fill="#fff">{value}</text>
-                        }}
-                      />
-                    )}
-                    <Legend wrapperStyle={{ fontSize: 10 }} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <p className="text-xs text-muted flex items-center justify-center h-full">No trend data available</p>
-              )}
-            </div>
-            {/* Summary row with totals for each month */}
-            {monthlyAgreementTrend.length > 0 && (
-              <div className="mt-2 text-[10px] text-muted">
-                Total per month shown inside bars. Each bar section shows the count of facility-months in that agreement band.
-              </div>
-            )}
-          </SectionCard>
-
-          {/* Chart 8: Facility-Month Agreement Heatmap */}
-          <SectionCard
-            title="Facility-Month Agreement Heatmap"
-            subtitle={`Each cell shows the agreement classification for one facility-month observation · ${indicatorLabel}`}
-          >
-            <AgreementHeatmap summaries={facSummaries} maxFacilities={50} />
-          </SectionCard>
-
-          {/* Chart 10: LGA Agreement Bar Chart */}
+          {/* Chart 10: LGA Agreement Bar Chart (before monthly) */}
           <SectionCard
             title="LGA-Level Agreement Distribution"
-            subtitle={`Stacked by agreement band · ${bandMode === 'simplified' ? '3-band' : '5-band'} · showing LGAs with comparable data`}
+            subtitle={`100% stacked by agreement band · ${bandMode === 'simplified' ? '3-band' : '5-band'} · total shown at right`}
           >
             {(() => {
               const lgaChartData = sortedLgas
@@ -788,10 +703,17 @@ export default function AssessmentFindings() {
                     major: l.bySimplifiedBand.major,
                     both_zero: l.bySimplifiedBand.both_zero,
                     total,
-                    highPct: total > 0 ? ((l.bySimplifiedBand.high / total) * 100).toFixed(0) : '0',
                     agreement: formatPct(l.overallAgreementPct),
                   }
                 })
+              const stackLabelFn = (dataKey: string) => ({ x, y, width, height, index }: { x: number; y: number; width: number; height: number; index: number }) => {
+                const d = lgaChartData[index]
+                if (!d) return <text />
+                const val = d[dataKey as keyof typeof d] as number
+                if (width < 28 || !val) return <text />
+                const pct = d.total > 0 ? ((val / d.total) * 100).toFixed(0) : '0'
+                return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={7} fontWeight={600} fill="#fff">{val} ({pct}%)</text>
+              }
               return (
                 <div style={{ height: Math.max(280, lgaChartData.length * 24 + 60) }}>
                   {lgaChartData.length > 0 ? (
@@ -830,11 +752,11 @@ export default function AssessmentFindings() {
                             </div>
                           )
                         }} />
-                        <Bar dataKey="high" stackId="a" fill="#059669" name="High agreement" />
-                        <Bar dataKey="moderate" stackId="a" fill="#D97706" name="Moderate" />
-                        <Bar dataKey="major" stackId="a" fill="#DC2626" name="Major discrepancy" />
+                        <Bar dataKey="high" stackId="a" fill="#059669" name="High agreement" label={stackLabelFn('high')} />
+                        <Bar dataKey="moderate" stackId="a" fill="#D97706" name="Moderate" label={stackLabelFn('moderate')} />
+                        <Bar dataKey="major" stackId="a" fill="#DC2626" name="Major discrepancy" label={stackLabelFn('major')} />
                         {lgaChartData.some(d => d.both_zero > 0) && (
-                          <Bar dataKey="both_zero" stackId="a" fill="#94A3B8" name="Both zero" />
+                          <Bar dataKey="both_zero" stackId="a" fill="#94A3B8" name="Both zero" label={stackLabelFn('both_zero')} />
                         )}
                         <Legend wrapperStyle={{ fontSize: 10 }} />
                       </BarChart>
@@ -847,72 +769,160 @@ export default function AssessmentFindings() {
             })()}
           </SectionCard>
 
-          {/* Chart 4: LGA-Level Agreement */}
+          {/* Chart 3: Monthly Agreement Trend */}
           <SectionCard
-            title="Agreement between Facility Records and IMAM Data across LGAs"
-            subtitle={`Sort by: `}
+            title="Monthly Distribution of Facility Reporting Agreement"
+            subtitle={`100% stacked · ${bandMode === 'simplified' ? '3-band' : '5-band'} classification`}
           >
-            <div className="flex gap-1 mb-3">
-              {([
-                ['pct_within', '% Within Tol'],
-                ['pct_outside', '% Outside Tol'],
-                ['facilities', 'Facilities'],
-                ['discrepancy', 'Abs Discrepancy'],
-                ['name', 'LGA Name'],
-              ] as const).map(([k, l]) => (
-                <button key={k} onClick={() => setLgaSortBy(k)}
-                  className={`text-[10px] px-2 py-0.5 rounded-full border ${lgaSortBy === k ? 'bg-primary text-white border-primary' : 'border-border text-muted'}`}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div className="overflow-x-auto max-h-[500px]">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-white z-10">
-                  <tr className="border-b text-left text-muted">
-                    <th className="pb-2 pr-3">LGA</th>
-                    <th className="pb-2 pr-3">State</th>
-                    <th className="pb-2 pr-3 text-right">Facilities</th>
-                    <th className="pb-2 pr-3 text-right">Months</th>
-                    <th className="pb-2 pr-3 text-right">IMAM</th>
-                    <th className="pb-2 pr-3 text-right">Facility</th>
-                    <th className="pb-2 pr-3 text-right">Agreement</th>
-                    <th className="pb-2 pr-3 text-right">Ratio</th>
-                    <th className="pb-2 pr-3 text-right">{tolPct} Pass</th>
-                    <th className="pb-2 text-right">Discrepancy</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedLgas.filter(l => l.comparableFacilities > 0).map(l => (
-                    <tr key={l.lga} className="border-b border-border/50 hover:bg-pale-blue/40">
-                      <td className="py-2 pr-3 font-medium">{l.lgaLabel}</td>
-                      <td className="py-2 pr-3 capitalize text-muted">{l.state}</td>
-                      <td className="py-2 pr-3 text-right">{l.comparableFacilities}</td>
-                      <td className="py-2 pr-3 text-right">{l.comparableMonths}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{l.totalImam.toLocaleString()}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{l.totalFacility.toLocaleString()}</td>
-                      <td className="py-2 pr-3 text-right">
-                        <span className={l.overallAgreementPct != null && l.overallAgreementPct >= 80 ? 'text-success' : l.overallAgreementPct != null && l.overallAgreementPct >= 60 ? 'text-amber-600' : 'text-danger'}>
-                          {formatPct(l.overallAgreementPct)}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{formatRatio(l.overallVerificationRatio)}</td>
-                      <td className="py-2 pr-3 text-right">
-                        <span className={l.pctWithinTolerance != null && l.pctWithinTolerance >= 70 ? 'text-success' : 'text-amber-600'}>
-                          {formatPct(l.pctWithinTolerance)}
-                        </span>
-                      </td>
-                      <td className="py-2 text-right tabular-nums">
-                        <span className={l.signedDiscrepancy > 0 ? 'text-amber-600' : l.signedDiscrepancy < 0 ? 'text-danger' : ''}>
-                          {l.signedDiscrepancy > 0 ? '+' : ''}{l.signedDiscrepancy.toLocaleString()}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="h-72">
+              {monthlyAgreementTrend.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyAgreementTrend} stackOffset="expand">
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
+                    <XAxis dataKey="month" tick={{ fontSize: 8 }} interval={1} angle={-45} textAnchor="end" height={50} />
+                    <YAxis tick={{ fontSize: 10 }} tickFormatter={v => `${(v * 100).toFixed(0)}%`} />
+                    <Tooltip content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null
+                      const d = payload[0].payload
+                      return (
+                        <div className="rounded-lg border border-border/80 bg-white px-3 py-2 shadow-lg text-xs max-w-72">
+                          <p className="font-semibold mb-1">{d.month}</p>
+                          <p className="text-[10px] text-muted mb-1">{d.total} comparable records</p>
+                          <div className="space-y-0.5">
+                            <div className="flex justify-between gap-3">
+                              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#059669]" />High</span>
+                              <span className="font-medium tabular-nums">{d.high} ({d.highPct.toFixed(0)}%)</span>
+                            </div>
+                            <div className="flex justify-between gap-3">
+                              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#D97706]" />Moderate</span>
+                              <span className="font-medium tabular-nums">{d.moderate} ({d.moderatePct.toFixed(0)}%)</span>
+                            </div>
+                            <div className="flex justify-between gap-3">
+                              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#DC2626]" />Major</span>
+                              <span className="font-medium tabular-nums">{(d.substantial ?? 0) + (d.major ?? 0) + (d.very_large ?? 0) || d.major || 0} ({d.majorPct.toFixed(0)}%)</span>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    }} />
+                    <Bar dataKey="high" stackId="a" fill="#059669" name="High agreement"
+                      label={({ x, y, width, height, value, index }: { x: number; y: number; width: number; height: number; value: number; index: number }) => {
+                        if (height < 16 || !value) return <text />
+                        const total = monthlyAgreementTrend[index]?.total ?? 0
+                        const pct = total > 0 ? ((value / total) * 100).toFixed(0) : '0'
+                        return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={7} fontWeight={600} fill="#fff">{value} ({pct}%)</text>
+                      }}
+                    />
+                    <Bar dataKey="moderate" stackId="a" fill="#D97706" name="Moderate"
+                      label={({ x, y, width, height, value, index }: { x: number; y: number; width: number; height: number; value: number; index: number }) => {
+                        if (height < 16 || !value) return <text />
+                        const total = monthlyAgreementTrend[index]?.total ?? 0
+                        const pct = total > 0 ? ((value / total) * 100).toFixed(0) : '0'
+                        return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={7} fontWeight={600} fill="#fff">{value} ({pct}%)</text>
+                      }}
+                    />
+                    {bandMode === 'detailed' ? (
+                      <>
+                        <Bar dataKey="substantial" stackId="a" fill="#F97316" name="Substantial" />
+                        <Bar dataKey="major" stackId="a" fill="#DC2626" name="Major" />
+                        <Bar dataKey="very_large" stackId="a" fill="#991B1B" name="Very large" />
+                      </>
+                    ) : (
+                      <Bar dataKey="major" stackId="a" fill="#DC2626" name="Major discrepancy"
+                        label={({ x, y, width, height, value, index }: { x: number; y: number; width: number; height: number; value: number; index: number }) => {
+                          if (height < 16 || !value) return <text />
+                          const total = monthlyAgreementTrend[index]?.total ?? 0
+                          const pct = total > 0 ? ((value / total) * 100).toFixed(0) : '0'
+                          return <text x={x + width / 2} y={y + height / 2} textAnchor="middle" dominantBaseline="central" fontSize={7} fontWeight={600} fill="#fff">{value} ({pct}%)</text>
+                        }}
+                      />
+                    )}
+                    <Legend wrapperStyle={{ fontSize: 10 }} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="text-xs text-muted flex items-center justify-center h-full">No trend data available</p>
+              )}
             </div>
           </SectionCard>
+
+          {/* Heatmap + LGA Table side by side */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* Chart 8: Facility-Month Agreement Heatmap */}
+            <SectionCard
+              title="Facility-Month Agreement Heatmap"
+              subtitle={`Each cell = one facility-month · ${indicatorLabel}`}
+            >
+              <AgreementHeatmap summaries={facSummaries} maxFacilities={50} />
+            </SectionCard>
+
+            {/* Chart 4: LGA-Level Agreement Table */}
+            <SectionCard
+              title="LGA Agreement Table"
+              subtitle={`Sort by: `}
+            >
+              <div className="flex gap-1 mb-3">
+                {([
+                  ['pct_within', '% Within Tol'],
+                  ['pct_outside', '% Outside Tol'],
+                  ['facilities', 'Facilities'],
+                  ['discrepancy', 'Abs Discrepancy'],
+                  ['name', 'LGA Name'],
+                ] as const).map(([k, l]) => (
+                  <button key={k} onClick={() => setLgaSortBy(k)}
+                    className={`text-[10px] px-2 py-0.5 rounded-full border ${lgaSortBy === k ? 'bg-primary text-white border-primary' : 'border-border text-muted'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <div className="overflow-x-auto max-h-[500px]">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-white z-10">
+                    <tr className="border-b text-left text-muted">
+                      <th className="pb-2 pr-2">LGA</th>
+                      <th className="pb-2 pr-2">State</th>
+                      <th className="pb-2 pr-2 text-right">Fac</th>
+                      <th className="pb-2 pr-2 text-right">Mo</th>
+                      <th className="pb-2 pr-2 text-right">IMAM</th>
+                      <th className="pb-2 pr-2 text-right">Facility</th>
+                      <th className="pb-2 pr-2 text-right">Agree</th>
+                      <th className="pb-2 pr-2 text-right">Ratio</th>
+                      <th className="pb-2 pr-2 text-right">{tolPct}</th>
+                      <th className="pb-2 text-right">Disc</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedLgas.filter(l => l.comparableFacilities > 0).map(l => (
+                      <tr key={l.lga} className="border-b border-border/50 hover:bg-pale-blue/40">
+                        <td className="py-1.5 pr-2 font-medium text-[10px]">{l.lgaLabel}</td>
+                        <td className="py-1.5 pr-2 capitalize text-muted text-[10px]">{l.state}</td>
+                        <td className="py-1.5 pr-2 text-right text-[10px]">{l.comparableFacilities}</td>
+                        <td className="py-1.5 pr-2 text-right text-[10px]">{l.comparableMonths}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums text-[10px]">{l.totalImam.toLocaleString()}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums text-[10px]">{l.totalFacility.toLocaleString()}</td>
+                        <td className="py-1.5 pr-2 text-right text-[10px]">
+                          <span className={l.overallAgreementPct != null && l.overallAgreementPct >= 80 ? 'text-success' : l.overallAgreementPct != null && l.overallAgreementPct >= 60 ? 'text-amber-600' : 'text-danger'}>
+                            {formatPct(l.overallAgreementPct)}
+                          </span>
+                        </td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums text-[10px]">{formatRatio(l.overallVerificationRatio)}</td>
+                        <td className="py-1.5 pr-2 text-right text-[10px]">
+                          <span className={l.pctWithinTolerance != null && l.pctWithinTolerance >= 70 ? 'text-success' : 'text-amber-600'}>
+                            {formatPct(l.pctWithinTolerance)}
+                          </span>
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums text-[10px]">
+                          <span className={l.signedDiscrepancy > 0 ? 'text-amber-600' : l.signedDiscrepancy < 0 ? 'text-danger' : ''}>
+                            {l.signedDiscrepancy > 0 ? '+' : ''}{l.signedDiscrepancy.toLocaleString()}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
+          </div>
         </div>
       )}
 
