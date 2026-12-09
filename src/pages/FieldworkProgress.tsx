@@ -70,6 +70,9 @@ export default function FieldworkProgress() {
     return sorted
   }, [teams, teamSort])
 
+  const kadunaTeams = useMemo(() => sortedTeams.filter(t => t.state === 'kaduna'), [sortedTeams])
+  const kanoTeams = useMemo(() => sortedTeams.filter(t => t.state === 'kano'), [sortedTeams])
+
   const toggleSort = (key: keyof TeamStats) => {
     setTeamSort(prev =>
       prev.key === key
@@ -346,48 +349,15 @@ export default function FieldworkProgress() {
       {tab === 'teams' && (
         <>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <KpiCard title="Active Teams" value={teams.length} />
-            <KpiCard title="Avg Visits/Team" value={teams.length > 0 ? (facilities.length / teams.length).toFixed(1) : '0'} />
+            <KpiCard title="Active Teams / DCs" value={teams.length} />
+            <KpiCard title="Avg Visits" value={teams.length > 0 ? (facilities.length / teams.length).toFixed(1) : '0'} />
             <KpiCard title="Avg Days Active" value={teams.length > 0 ? (teams.reduce((s, t) => s + t.daysActive, 0) / teams.length).toFixed(1) : '0'} />
-            <KpiCard title="Teams w/ DQ Flags" value={teams.filter(t => t.qualityFlags > 0).length} color={teams.some(t => t.qualityFlags > 0) ? 'danger' : 'default'} />
+            <KpiCard title="With DQ Flags" value={teams.filter(t => t.qualityFlags > 0).length} color={teams.some(t => t.qualityFlags > 0) ? 'danger' : 'default'} />
           </div>
 
-          {/* Team completion bar chart */}
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <SectionCard title="Completions by Team">
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={sortedTeams.slice(0, 20)} layout="vertical">
-                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                    <XAxis type="number" tick={{ fontSize: 10 }} />
-                    <YAxis type="category" dataKey="team" tick={{ fontSize: 9 }} width={90} />
-                    <Tooltip content={<ChartTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="completed" fill="#3678B9" name="Completed" radius={[0, 4, 4, 0]} stackId="a" />
-                    <Bar dataKey="pending" fill="#D97706" name="Pending" radius={[0, 4, 4, 0]} stackId="a" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </SectionCard>
-
-            <SectionCard title="Caregiver Interviews by Team">
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={sortedTeams.slice(0, 20)} layout="vertical">
-                    <CartesianGrid strokeDasharray="3 3" stroke="#DFE7F0" />
-                    <XAxis type="number" tick={{ fontSize: 10 }} />
-                    <YAxis type="category" dataKey="team" tick={{ fontSize: 9 }} width={90} />
-                    <Tooltip content={<ChartTooltip />} />
-                    <Bar dataKey="cgInterviews" fill="#65A5DF" name="Interviews" radius={[0, 4, 4, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </SectionCard>
-          </div>
-
-          {/* Detailed team table with expandable rows */}
+          {/* Kaduna — Team Performance */}
           <div className="mt-6">
-            <SectionCard title="Team Performance Detail">
+            <SectionCard title="Kaduna — Team Performance" subtitle={`${kadunaTeams.length} teams`}>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
@@ -421,7 +391,7 @@ export default function FieldworkProgress() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedTeams.map(t => (
+                    {kadunaTeams.map(t => (
                       <>
                         <tr
                           key={t.team}
@@ -452,6 +422,84 @@ export default function FieldworkProgress() {
                           <tr key={`${t.team}-detail`}>
                             <td colSpan={10} className="p-0">
                               <TeamProfilePanel team={t} facilities={facilities} />
+                            </td>
+                          </tr>
+                        )}
+                      </>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
+          </div>
+
+          {/* Kano — Data Collector Performance */}
+          <div className="mt-6">
+            <SectionCard title="Kano — Data Collector Performance" subtitle={`${kanoTeams.length} data collectors`}>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-muted">
+                      <th className="pb-2 pr-3 w-5"></th>
+                      <th className="pb-2 pr-3 cursor-pointer select-none" onClick={() => toggleSort('team')}>
+                        <span className="flex items-center gap-1">Data Collector <SortIcon col="team" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 cursor-pointer select-none" onClick={() => toggleSort('lga')}>
+                        <span className="flex items-center gap-1">LGA <SortIcon col="lga" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => toggleSort('visited')}>
+                        <span className="flex items-center justify-end gap-1">Visited <SortIcon col="visited" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => toggleSort('completed')}>
+                        <span className="flex items-center justify-end gap-1">Completed <SortIcon col="completed" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => toggleSort('pending')}>
+                        <span className="flex items-center justify-end gap-1">Pending <SortIcon col="pending" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => toggleSort('cgInterviews')}>
+                        <span className="flex items-center justify-end gap-1">CG <SortIcon col="cgInterviews" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => toggleSort('daysActive')}>
+                        <span className="flex items-center justify-end gap-1">Days <SortIcon col="daysActive" /></span>
+                      </th>
+                      <th className="pb-2 pr-3 text-right cursor-pointer select-none" onClick={() => toggleSort('qualityFlags')}>
+                        <span className="flex items-center justify-end gap-1">DQ <SortIcon col="qualityFlags" /></span>
+                      </th>
+                      <th className="pb-2 text-right">Last</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {kanoTeams.map(t => (
+                      <>
+                        <tr
+                          key={t.team}
+                          className={`border-b border-border/50 cursor-pointer hover:bg-pale-blue/50 ${expandedTeam === t.team ? 'bg-pale-blue/30' : ''}`}
+                          onClick={() => setExpandedTeam(expandedTeam === t.team ? null : t.team)}
+                        >
+                          <td className="py-2 pr-1 text-muted">
+                            {expandedTeam === t.team ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          </td>
+                          <td className="py-2 pr-3">
+                            <span className="font-medium">{t.dc1 ?? t.team}</span>
+                            <span className="ml-1 text-muted text-[10px]">{t.rosterLabel ? t.team : ''}</span>
+                          </td>
+                          <td className="py-2 pr-3 text-muted">{getLgaLabel(t.lga)}</td>
+                          <td className="py-2 pr-3 text-right">{t.visited}</td>
+                          <td className="py-2 pr-3 text-right font-medium text-success">{t.completed}</td>
+                          <td className="py-2 pr-3 text-right">{t.pending > 0 ? <span className="text-warning">{t.pending}</span> : '0'}</td>
+                          <td className="py-2 pr-3 text-right">{t.cgInterviews}</td>
+                          <td className="py-2 pr-3 text-right">{t.daysActive}</td>
+                          <td className="py-2 pr-3 text-right">
+                            {t.qualityFlags > 0 ? <span className="text-danger font-medium">{t.qualityFlags}</span> : '0'}
+                          </td>
+                          <td className="py-2 text-right text-muted">
+                            {t.lastSubmission ? new Date(t.lastSubmission).toLocaleDateString() : '—'}
+                          </td>
+                        </tr>
+                        {expandedTeam === t.team && (
+                          <tr key={`${t.team}-detail`}>
+                            <td colSpan={10} className="p-0">
+                              <TeamProfilePanel team={t} facilities={facilities} isKano />
                             </td>
                           </tr>
                         )}
@@ -554,7 +602,7 @@ export default function FieldworkProgress() {
   )
 }
 
-function TeamProfilePanel({ team, facilities: allFacs }: { team: TeamStats; facilities: import('@/types').FacilityRecord[] }) {
+function TeamProfilePanel({ team, facilities: allFacs, isKano }: { team: TeamStats; facilities: import('@/types').FacilityRecord[]; isKano?: boolean }) {
   const teamFacs = allFacs.filter(f => f.a_team === team.team)
 
   return (
@@ -563,8 +611,8 @@ function TeamProfilePanel({ team, facilities: allFacs }: { team: TeamStats; faci
         <div className="flex items-center gap-2 text-xs">
           <Users size={13} className="text-muted" />
           <div>
-            <span className="text-muted">Data Collectors:</span>
-            <p className="font-medium">{team.dc1 ?? '—'}{team.dc2 ? `, ${team.dc2}` : ''}</p>
+            <span className="text-muted">{isKano ? 'Data Collector:' : 'Data Collectors:'}</span>
+            <p className="font-medium">{team.dc1 ?? '—'}{!isKano && team.dc2 ? `, ${team.dc2}` : ''}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs">
