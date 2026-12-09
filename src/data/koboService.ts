@@ -173,7 +173,7 @@ function mapFacility(
     today: str(raw.today),
     a_date: str(raw['a/a_date']),
     a_team: str(raw['a/a_team']),
-    a_dc: str(raw['a/a_dc']),
+    a_dc: str(raw['a/a_dc']) || str(raw['a/a_lead_txt']) || str(raw['a/a_lead']),
     a_sup: str(raw['a/a_sup']),
     a_state: state,
     a_lga: str(raw['a/a_lga']),

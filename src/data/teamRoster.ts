@@ -41,21 +41,31 @@ export function getTeam(code: string): TeamRecord | undefined {
 export function matchByName(freeText: string, lga?: string): TeamRecord | undefined {
   if (!freeText) return undefined
   const key = norm(freeText)
+  if (!key || key === 'other') return matchByLga(lga)
   const direct = byName.get(key)
   if (direct) return direct
   if (lga) {
     const lgaTeams = byLga.get(lga)
     if (lgaTeams) {
       for (const t of lgaTeams) {
-        if (norm(t.dc1) === key || norm(t.dc2) === key) return t
-        if (key.includes(norm(t.dc1)) || norm(t.dc1).includes(key)) return t
+        const n1 = norm(t.dc1), n2 = norm(t.dc2)
+        if (n1 === key || n2 === key) return t
+        if (n1 && (key.includes(n1) || n1.includes(key))) return t
+        if (n2 && (key.includes(n2) || n2.includes(key))) return t
       }
+      if (lgaTeams.length === 1) return lgaTeams[0]
     }
   }
   for (const [n, t] of byName) {
     if (key.includes(n) || n.includes(key)) return t
   }
-  return undefined
+  return matchByLga(lga)
+}
+
+function matchByLga(lga?: string): TeamRecord | undefined {
+  if (!lga) return undefined
+  const lgaTeams = byLga.get(lga)
+  return lgaTeams?.length === 1 ? lgaTeams[0] : undefined
 }
 
 export function getTeamsForLga(lga: string): TeamRecord[] {

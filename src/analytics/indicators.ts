@@ -79,12 +79,16 @@ export function teamPerformance(facilities: FacilityRecord[], caregivers: Caregi
   for (const f of facilities) {
     let teamKey = f.a_team
     let roster = getTeam(teamKey)
-    if (!roster && f.a_state === 'kano') {
-      const nameMatch = matchByName(f.a_team, f.a_lga) ?? matchByName(f.a_dc, f.a_lga)
+    const isGeneric = !roster || teamKey === 'other'
+    if (isGeneric && f.a_state === 'kano') {
+      const nameMatch = matchByName(f.a_dc, f.a_lga) ?? matchByName(f.a_team, f.a_lga)
       if (nameMatch) {
         teamKey = nameMatch.code
         roster = nameMatch
-        nameToKey.set(f.a_team, teamKey)
+        nameToKey.set(f.a_dc || f.a_team, teamKey)
+      } else if (f.a_dc) {
+        teamKey = `kano-dc:${f.a_dc.trim().toLowerCase()}`
+        roster = undefined
       }
     }
     const existing = teams.get(teamKey)
@@ -93,7 +97,7 @@ export function teamPerformance(facilities: FacilityRecord[], caregivers: Caregi
       state: roster?.state ?? f.a_state,
       lga: roster?.lga ?? f.a_lga,
       rosterLabel: roster ? `${roster.team}` : null,
-      dc1: roster?.dc1 ?? null,
+      dc1: roster?.dc1 ?? (f.a_dc || null),
       dc2: roster?.dc2 ?? null,
       visited: 0,
       completed: 0,
@@ -115,8 +119,13 @@ export function teamPerformance(facilities: FacilityRecord[], caregivers: Caregi
     teams.set(teamKey, t)
   }
 
+  const facToTeamKey = new Map<string, string>()
+  for (const [key, t] of teams) {
+    for (const fac of t.facilities) facToTeamKey.set(`${t.state}:${fac}`, key)
+  }
+
   for (const c of caregivers) {
-    const key = nameToKey.get(c.a_team) ?? c.a_team
+    const key = facToTeamKey.get(`${c.a_state}:${c.a_fac}`) ?? nameToKey.get(c.a_team) ?? c.a_team
     const t = teams.get(key)
     if (t && c.c_contact === 'yes' && c.c_consent === 'yes') {
       t.cgInterviews++
