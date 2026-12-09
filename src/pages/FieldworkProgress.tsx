@@ -603,7 +603,8 @@ export default function FieldworkProgress() {
 }
 
 function TeamProfilePanel({ team, facilities: allFacs, isKano }: { team: TeamStats; facilities: import('@/types').FacilityRecord[]; isKano?: boolean }) {
-  const teamFacs = allFacs.filter(f => f.a_team === team.team)
+  const facSet = new Set(team.facilities)
+  const teamFacs = allFacs.filter(f => facSet.has(f.a_fac) && f.a_state === team.state)
 
   return (
     <div className="bg-pale-blue/20 border-t border-border/50 px-6 py-4">

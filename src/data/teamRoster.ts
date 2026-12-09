@@ -23,8 +23,39 @@ for (const t of TEAM_ROSTER) {
   byLga.set(t.lga, existing)
 }
 
+function norm(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, ' ').trim()
+}
+
+const byName = new Map<string, TeamRecord>()
+for (const t of TEAM_ROSTER) {
+  if (t.code === 'other') continue
+  if (t.dc1) byName.set(norm(t.dc1), t)
+  if (t.dc2) byName.set(norm(t.dc2), t)
+}
+
 export function getTeam(code: string): TeamRecord | undefined {
   return byCode.get(code)
+}
+
+export function matchByName(freeText: string, lga?: string): TeamRecord | undefined {
+  if (!freeText) return undefined
+  const key = norm(freeText)
+  const direct = byName.get(key)
+  if (direct) return direct
+  if (lga) {
+    const lgaTeams = byLga.get(lga)
+    if (lgaTeams) {
+      for (const t of lgaTeams) {
+        if (norm(t.dc1) === key || norm(t.dc2) === key) return t
+        if (key.includes(norm(t.dc1)) || norm(t.dc1).includes(key)) return t
+      }
+    }
+  }
+  for (const [n, t] of byName) {
+    if (key.includes(n) || n.includes(key)) return t
+  }
+  return undefined
 }
 
 export function getTeamsForLga(lga: string): TeamRecord[] {

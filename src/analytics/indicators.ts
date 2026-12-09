@@ -1,7 +1,7 @@
 import type { FacilityRecord, CaregiverRecord, LgaSummary, State } from '@/types'
 import { LGA_MAPPINGS, SAMPLING_TARGETS, CAREGIVER_TARGET_PER_FACILITY, getLgaLabel } from '@/config/geo'
 import { getLgaTarget } from '@/data/samplingFrame'
-import { getTeam } from '@/data/teamRoster'
+import { getTeam, matchByName } from '@/data/teamRoster'
 
 export function countByOutcome(facilities: FacilityRecord[]) {
   const counts: Record<string, number> = {}
@@ -74,12 +74,22 @@ export interface TeamStats {
 
 export function teamPerformance(facilities: FacilityRecord[], caregivers: CaregiverRecord[]): TeamStats[] {
   const teams = new Map<string, TeamStats>()
+  const nameToKey = new Map<string, string>()
 
   for (const f of facilities) {
-    const existing = teams.get(f.a_team)
-    const roster = getTeam(f.a_team)
+    let teamKey = f.a_team
+    let roster = getTeam(teamKey)
+    if (!roster && f.a_state === 'kano') {
+      const nameMatch = matchByName(f.a_team, f.a_lga) ?? matchByName(f.a_dc, f.a_lga)
+      if (nameMatch) {
+        teamKey = nameMatch.code
+        roster = nameMatch
+        nameToKey.set(f.a_team, teamKey)
+      }
+    }
+    const existing = teams.get(teamKey)
     const t: TeamStats = existing ?? {
-      team: f.a_team,
+      team: teamKey,
       state: roster?.state ?? f.a_state,
       lga: roster?.lga ?? f.a_lga,
       rosterLabel: roster ? `${roster.team}` : null,
@@ -102,19 +112,31 @@ export function teamPerformance(facilities: FacilityRecord[], caregivers: Caregi
     if (f.h_dq === 'low') t.qualityFlags++
     if (f._submission_time > t.lastSubmission) t.lastSubmission = f._submission_time
     if (!t.facilities.includes(f.a_fac)) t.facilities.push(f.a_fac)
-    teams.set(f.a_team, t)
+    teams.set(teamKey, t)
   }
 
   for (const c of caregivers) {
-    const t = teams.get(c.a_team)
+    const key = nameToKey.get(c.a_team) ?? c.a_team
+    const t = teams.get(key)
     if (t && c.c_contact === 'yes' && c.c_consent === 'yes') {
       t.cgInterviews++
     }
   }
 
+  const keyToRawTeams = new Map<string, Set<string>>()
+  for (const [raw, key] of nameToKey) {
+    const s = keyToRawTeams.get(key) ?? new Set<string>()
+    s.add(raw)
+    keyToRawTeams.set(key, s)
+  }
+
   for (const t of teams.values()) {
     t.cgTarget = t.completed * CAREGIVER_TARGET_PER_FACILITY
-    const dates = new Set(facilities.filter(f => f.a_team === t.team && f.a_date).map(f => f.a_date))
+    const rawNames = keyToRawTeams.get(t.team)
+    const dates = new Set(facilities.filter(f => {
+      const matches = f.a_team === t.team || rawNames?.has(f.a_team)
+      return matches && f.a_date
+    }).map(f => f.a_date))
     t.daysActive = dates.size
   }
 
